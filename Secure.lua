@@ -41,38 +41,54 @@ controller:SetAttribute("_onstate-pc", [[
 ]])
 
 -- Decide the order at click time. Out of combat, Core.lua's PreClick leaves a richer decision in
--- "pc-override"; in combat only macro conditionals are available: attack what's hostile, else move.
+-- "pc-override" (and "pc-noping" when pings would be throttled); in combat only macro conditionals are
+-- available: attack what's hostile, else move.
 --
 -- /petmoveto only starts a pending order that a world click must confirm (start + stop of the left-click
 -- action). "gamepad" confirms it within the same macro by tapping the Camelot gamepad bar's interact button,
 -- whose tap handler does exactly that when a move order is pending. "rebind" hands the chord to the
 -- left-click action so the next click places the order.
+--
+-- Pings use the numeric /ping types, which don't depend on the client language: 1 = Attack, 3 = On My Way.
 SecureHandlerWrapScript(button, "OnClick", controller, [[
 	if not down then
 		return -- with useOnKeyDown the order already went out on the down event; leave the release alone
 	end
 	local mode = self:GetAttribute("pc-override")
+	local noPing = self:GetAttribute("pc-noping")
 	self:SetAttribute("pc-override", nil)
+	self:SetAttribute("pc-noping", nil)
 	if not mode then
 		mode = SecureCmdOptionParse("[@mouseover,harm,nodead] attack; move")
 	end
+
+	local pingMode = owner:GetAttribute("pc-ping")
+	local ping = not noPing and pingMode ~= "off"
+	local pingSuffix = (pingMode == "solo") and ",nogroup] " or "] "
+
 	local message = mode
+	local macro
 	if mode == "attack" then
-		self:SetAttribute("macrotext", "/petattack [@mouseover]")
-	elseif mode == "follow" then
-		self:SetAttribute("macrotext", "/petfollow")
+		macro = (owner:GetAttribute("pc-autotarget") and "/target [@mouseover]\n" or "") .. "/petattack [@mouseover]"
+		if ping then
+			macro = macro .. "\n/ping [@mouseover" .. pingSuffix .. "1"
+		end
 	elseif mode == "move" then
+		macro = "/petmoveto"
 		local tap = owner:GetAttribute("pc-confirm") == "gamepad" and owner:GetAttribute("pc-gpbutton")
 		if tap then
 			local click = "/click [@pet,exists,nodead] " .. tap .. " LeftButton"
-			self:SetAttribute("macrotext", "/petmoveto\n" .. click .. " true\n" .. click)
+			macro = macro .. "\n" .. click .. " true\n" .. click
 			message = "move-tap"
-		else
-			self:SetAttribute("macrotext", "/petmoveto")
+		end
+		if ping then
+			macro = macro .. "\n/ping [@cursor" .. pingSuffix .. "3"
 		end
 	else
-		return false
+		self:SetAttribute("pc-last", "ignore")
+		return false -- "ignore", or anything unexpected: no order
 	end
+	self:SetAttribute("macrotext", macro)
 	self:SetAttribute("pc-last", message)
 	return nil, message
 ]], [[
@@ -126,9 +142,11 @@ function ns.ApplySecureSettings()
 	local gpName, gpProblem = FindGamepadInteractButton()
 	ns.Log("gamepad interact button: %s", gpName or gpProblem)
 	controller:SetAttribute("pc-key", db.key)
-	controller:SetAttribute("pc-followkey", db.followKey)
+	controller:SetAttribute("pc-followkey", db.followKey ~= "" and db.followKey or nil)
 	controller:SetAttribute("pc-confirm", db.confirm)
 	controller:SetAttribute("pc-gpbutton", gpName)
+	controller:SetAttribute("pc-autotarget", db.autoTarget)
+	controller:SetAttribute("pc-ping", C_Ping.IsPingSystemEnabled() and db.ping or "off")
 
 	local driver = "off"
 	if db.enabled then
