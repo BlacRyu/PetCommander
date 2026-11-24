@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: Pet Commander
+## Notes: RTS-style pet control: modifier-click the world to send your pet to attack or move.
+## Author: OMGparticles
+## Version: 0.1.0
+## SavedVariables: PetCommanderDB
+## IconTexture: Interface\Icons\Ability_Hunter_Pet_Goto
+## Category: Combat
+
+Log.lua
+Secure.lua
+Core.lua
