@@ -3,14 +3,15 @@ local addonName, ns = ...
 local defaults = {
 	enabled = true,
 	key = "ALT-BUTTON1",   -- chord that issues the order (bindings only see clicks on the 3D world)
-	followOnSelf = true,   -- clicking your own character: pet follows you (out of combat only)
+	-- followKey = nil,    -- optional chord that makes the pet follow you
 	ignoreNeutral = false, -- clicking a neutral (yellow) unit: move there instead of attacking (out of combat only)
-	confirm = "rebind",    -- EXPERIMENTAL, how a move order gets placed: rebind | clear | none
+	confirm = "gamepad",   -- how a move order gets placed: gamepad (same click) | rebind (next click)
 	debug = true,
-	debugChat = true,
+	debugOutput = "tab",   -- tab (own "PetCmd" chat tab) | chat (default chat frame) | none (SavedVariables only)
 }
 
-local CONFIRM_MODES = { rebind = true, clear = true, none = true }
+local CONFIRM_MODES = { gamepad = true, rebind = true }
+local OUTPUT_MODES = { tab = true, chat = true, none = true }
 
 local function known(v)
 	return v ~= nil and not issecretvalue(v)
@@ -18,8 +19,8 @@ end
 
 -- The full decision, used outside combat lockdown (insecure code may not reconfigure the secure button in
 -- combat). Returns nil whenever something is secret, leaving the decision to the secure fallback.
+-- Your own character never becomes the mouseover unit, so there is no "clicked myself" case.
 function ns.ChooseMode()
-	local db = ns.db
 	local exists = UnitExists("mouseover")
 	if not known(exists) then
 		return nil
@@ -27,19 +28,12 @@ function ns.ChooseMode()
 	if not exists then
 		return "move"
 	end
-	local isSelf = UnitIsUnit("mouseover", "player")
-	if not known(isSelf) then
-		return nil
-	end
-	if isSelf then
-		return db.followOnSelf and "follow" or "move"
-	end
 	local canAttack, dead = UnitCanAttack("player", "mouseover"), UnitIsDeadOrGhost("mouseover")
 	if not (known(canAttack) and known(dead)) then
 		return nil
 	end
 	if canAttack and not dead then
-		if db.ignoreNeutral then
+		if ns.db.ignoreNeutral then
 			local reaction = UnitReaction("mouseover", "player")
 			if not known(reaction) then
 				return nil
@@ -50,7 +44,7 @@ function ns.ChooseMode()
 		end
 		return "attack"
 	end
-	return "move" -- other friendlies are ignored
+	return "move" -- friendlies are ignored
 end
 
 ns.button:SetScript("PreClick", function(self, mouseButton, down)
@@ -63,7 +57,7 @@ ns.button:SetScript("PreClick", function(self, mouseButton, down)
 	end
 	local mode = ns.ChooseMode()
 	self:SetAttribute("pc-override", mode)
-	ns.Log("click: chose %s (self=%s canAttack=%s reaction=%s)", mode, UnitIsUnit("mouseover", "player"),
+	ns.Log("click: chose %s (mouseover=%s canAttack=%s reaction=%s)", mode, UnitName("mouseover"),
 		UnitCanAttack("player", "mouseover"), UnitReaction("mouseover", "player"))
 end)
 
@@ -73,11 +67,13 @@ end
 
 -- debug instrumentation -----------------------------------------------------------------------------------
 
-ns.button:HookScript("PostClick", function(self, mouseButton, down)
-	ns.Log("PostClick %s down=%s order=%s macro=%s pending=%s binding=%s", mouseButton, down,
+local function LogPostClick(self, mouseButton, down)
+	ns.Log("PostClick %s %s down=%s order=%s macro=%s pending=%s binding=%s", self:GetName(), mouseButton, down,
 		self:GetAttribute("pc-last"), self:GetAttribute("macrotext"), C_PetInfo.IsPetOrderMoveToPending(),
 		BindingAction())
-end)
+end
+ns.button:HookScript("PostClick", LogPostClick)
+ns.followButton:HookScript("PostClick", LogPostClick)
 
 ns.controller:HookScript("OnAttributeChanged", function(self, name, value)
 	if name == "state-pc" then
@@ -96,6 +92,11 @@ function handlers.ADDON_LOADED(name)
 	end
 	PetCommanderDB = PetCommanderDB or {}
 	local db = PetCommanderDB
+	-- settings from the first prototype
+	db.followOnSelf, db.debugChat = nil, nil
+	if db.confirm and not CONFIRM_MODES[db.confirm] then
+		db.confirm = nil
+	end
 	for k, v in pairs(defaults) do
 		if db[k] == nil then
 			db[k] = v
@@ -108,9 +109,22 @@ end
 
 function handlers.PLAYER_LOGIN()
 	local version, build = GetBuildInfo()
-	ns.Log("=== session start: client %s.%s, key=%s confirm=%s combat=%s", version, build, ns.db.key,
-		ns.db.confirm, InCombatLockdown())
+	ns.Log("=== session start: client %s.%s, key=%s followKey=%s confirm=%s combat=%s", version, build, ns.db.key,
+		ns.db.followKey, ns.db.confirm, InCombatLockdown())
 	ns.ApplySecureSettings()
+end
+
+function handlers.PLAYER_ENTERING_WORLD(isInitialLogin, isReload)
+	if not (isInitialLogin or isReload) then
+		return
+	end
+	if ns.db.debug and ns.db.debugOutput == "tab" then
+		ns.OpenLogTab()
+	end
+	-- the gamepad bar finishes setting up after the saved variables load; look for its button again
+	if not ns.controller:GetAttribute("pc-gpbutton") then
+		ns.ApplySecureSettings()
+	end
 end
 
 function handlers.PLAYER_REGEN_DISABLED()
@@ -164,10 +178,11 @@ end
 
 local function Status()
 	local db = ns.db
-	Print("%s | key %s | follow on self %s | ignore neutral %s | confirm %s | debug %s",
-		db.enabled and "on" or "off", db.key, tostring(db.followOnSelf), tostring(db.ignoreNeutral), db.confirm,
-		tostring(db.debug))
-	Print("binding now: %s, state %s", tostring(BindingAction()), tostring(ns.controller:GetAttribute("state-pc")))
+	Print("%s | key %s | follow key %s | ignore neutral %s | confirm %s | debug %s (%s)",
+		db.enabled and "on" or "off", db.key, db.followKey or "none", tostring(db.ignoreNeutral), db.confirm,
+		db.debug and "on" or "off", db.debugOutput)
+	Print("binding now: %s, state %s, gamepad interact button %s", tostring(BindingAction()),
+		tostring(ns.controller:GetAttribute("state-pc")), tostring(ns.controller:GetAttribute("pc-gpbutton")))
 end
 
 local function Apply()
@@ -176,14 +191,23 @@ local function Apply()
 	end
 end
 
+-- "alt-button2" -> "ALT-BUTTON2", or nil if it doesn't look like a binding chord
+local function ParseChord(text)
+	local key = strtrim(text or ""):upper()
+	if key:match("^[%u%-]*%w+$") then
+		return key
+	end
+end
+
 local function Help()
 	Print("commands (/pcmd or /petcommander):")
 	print("  on | off - enable or disable")
-	print("  key <chord> - e.g. ALT-BUTTON1, CTRL-BUTTON1, SHIFT-BUTTON3, BUTTON4")
-	print("  follow - toggle: clicking yourself makes the pet follow you")
+	print("  key <chord> - order chord, e.g. ALT-BUTTON1, ALT-BUTTON2, CTRL-BUTTON1, SHIFT-BUTTON3, BUTTON4")
+	print("  followkey <chord> | none - chord that makes the pet follow you")
 	print("  neutral - toggle: neutral (yellow) units are moved to instead of attacked")
-	print("  confirm rebind | clear | none - experimental move-order placement")
-	print("  debug | chat - toggle debug logging / echoing it to chat")
+	print("  confirm gamepad | rebind - place move orders with the same click, or the next click")
+	print("  debug - toggle debug logging")
+	print("  output tab | chat | none - where debug lines go (always kept in SavedVariables)")
 	print("  log [clear] - show the last 20 log lines, or clear the log")
 	print("  status")
 end
@@ -201,16 +225,26 @@ SlashCmdList.PETCOMMANDER = function(msg)
 		Apply()
 		Status()
 	elseif cmd == "key" then
-		local key = rest:upper()
-		if not key:match("^[%u%-]*%w+$") then
+		local key = ParseChord(rest)
+		if not key then
 			Print("usage: /pcmd key ALT-BUTTON1")
 			return
 		end
 		db.key = key
 		Apply()
 		Status()
-	elseif cmd == "follow" then
-		db.followOnSelf = not db.followOnSelf
+	elseif cmd == "followkey" then
+		if rest:lower() == "none" then
+			db.followKey = nil
+		else
+			local key = ParseChord(rest)
+			if not key then
+				Print("usage: /pcmd followkey ALT-BUTTON3 (or none)")
+				return
+			end
+			db.followKey = key
+		end
+		Apply()
 		Status()
 	elseif cmd == "neutral" then
 		db.ignoreNeutral = not db.ignoreNeutral
@@ -218,7 +252,7 @@ SlashCmdList.PETCOMMANDER = function(msg)
 	elseif cmd == "confirm" then
 		local mode = rest:lower()
 		if not CONFIRM_MODES[mode] then
-			Print("usage: /pcmd confirm rebind | clear | none")
+			Print("usage: /pcmd confirm gamepad | rebind")
 			return
 		end
 		db.confirm = mode
@@ -226,10 +260,21 @@ SlashCmdList.PETCOMMANDER = function(msg)
 		Status()
 	elseif cmd == "debug" then
 		db.debug = not db.debug
+		if db.debug and db.debugOutput == "tab" then
+			ns.OpenLogTab()
+		end
 		Status()
-	elseif cmd == "chat" then
-		db.debugChat = not db.debugChat
-		Print("debug chat echo %s", db.debugChat and "on" or "off")
+	elseif cmd == "output" then
+		local mode = rest:lower()
+		if not OUTPUT_MODES[mode] then
+			Print("usage: /pcmd output tab | chat | none")
+			return
+		end
+		db.debugOutput = mode
+		if mode == "tab" then
+			ns.OpenLogTab()
+		end
+		Status()
 	elseif cmd == "log" then
 		if rest:lower() == "clear" then
 			wipe(db.log)
