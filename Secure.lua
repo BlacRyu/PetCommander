@@ -1,8 +1,8 @@
 local addonName, ns = ...
 
--- Every pet order goes through secure macro buttons clicked by override bindings: the order chord
--- (default ALT-BUTTON1) and an optional follow chord. Bindings only fire for clicks on the 3D world, never on
--- UI frames. Pet commands are protected, so this is the only way to issue them, and it keeps working in combat.
+-- Every pet order goes through secure macro buttons clicked by override bindings: the order chord and an
+-- optional follow chord. Bindings only fire for clicks on the 3D world, never on UI frames. Pet commands are
+-- protected, so this is the only way to issue them, and it keeps working in combat.
 
 local controller = CreateFrame("Frame", "PetCommanderController", UIParent, "SecureHandlerStateTemplate")
 local button = CreateFrame("Button", "PetCommanderButton", UIParent, "SecureActionButtonTemplate")
@@ -17,6 +17,18 @@ for _, b in ipairs({ button, followButton }) do
 end
 button:SetAttribute("macrotext", "")
 followButton:SetAttribute("macrotext", "/petfollow")
+
+-- Double-tap detection in combat. Secure code has no clock, but it can read the cursor through a protected
+-- full-screen frame. Each order shows a small "tap zone" around the cursor, registered to hide the moment the
+-- cursor leaves it; the zone is also hidden when the chord's modifier is released. A tap while the zone is
+-- still shown is the second tap of a double-tap. (Out of combat, Core.lua also applies the time window.)
+ns.TAP_SLOP = 6 -- how far (in cursor units, about pixels) the cursor may drift between the two taps
+local screen = CreateFrame("Frame", nil, UIParent, "SecureFrameTemplate")
+screen:SetAllPoints(UIParent)
+local zone = CreateFrame("Frame", nil, screen, "SecureFrameTemplate")
+zone:Hide()
+controller:SetFrameRef("screen", screen)
+controller:SetFrameRef("zone", zone)
 
 -- (Re)bind the chords unless the state is "off". Runs in the restricted environment.
 controller:SetAttribute("pc-bind", [[
@@ -36,13 +48,17 @@ controller:SetAttribute("pc-bind", [[
 
 -- The state driver changes "state-pc" when the pet, the modifier or the mouseover changes. Rebinding then
 -- also restores the chord after a "rebind" move order temporarily handed it to CAMERAORSELECTORMOVE.
+-- "idle"/"off" mean the modifier was released (or the pet is gone), which ends a double-tap.
 controller:SetAttribute("_onstate-pc", [[
+	if newstate == "idle" or newstate == "off" then
+		self:GetFrameRef("zone"):Hide()
+	end
 	self:RunAttribute("pc-bind", newstate)
 ]])
 
--- Decide the order at click time. Out of combat, Core.lua's PreClick leaves a richer decision in
--- "pc-override" (and "pc-noping" when pings would be throttled); in combat only macro conditionals are
--- available: attack what's hostile, else move.
+-- Decide the order at click time. Out of combat, Core.lua's PreClick leaves the full decision in
+-- "pc-override" (and "pc-noping" when pings would be throttled); in combat only macro conditionals and the
+-- tap zone are available: follow on a double-tap, else attack what's hostile, else move.
 --
 -- /petmoveto only starts a pending order that a world click must confirm (start + stop of the left-click
 -- action). "gamepad" confirms it within the same macro by tapping the Camelot gamepad bar's interact button,
@@ -58,8 +74,34 @@ SecureHandlerWrapScript(button, "OnClick", controller, [[
 	local noPing = self:GetAttribute("pc-noping")
 	self:SetAttribute("pc-override", nil)
 	self:SetAttribute("pc-noping", nil)
+
+	local doubleTap = owner:GetAttribute("pc-doubletap")
+	local zone, screen = owner:GetFrameRef("zone"), owner:GetFrameRef("screen")
+	local fx, fy = screen:GetMousePosition()
+	local x = fx and fx * screen:GetWidth()
+	local y = fy and fy * screen:GetHeight()
+	if not mode and doubleTap and x and zone:IsShown() then
+		-- the zone hides when the cursor leaves it; the distance check also covers a cursor that left
+		-- before the hover driver's first update
+		local slop = zone:GetWidth() / 2
+		if abs(x - (zone:GetAttribute("pc-x") or -1e6)) <= slop and abs(y - (zone:GetAttribute("pc-y") or -1e6)) <= slop then
+			mode = "follow"
+		end
+	end
 	if not mode then
 		mode = SecureCmdOptionParse("[@mouseover,harm,nodead] attack; move")
+	end
+
+	-- every tap but the second of a double-tap opens a new tap zone around the cursor
+	if mode == "follow" then
+		zone:Hide()
+	elseif doubleTap and x then
+		zone:SetAttribute("pc-x", x)
+		zone:SetAttribute("pc-y", y)
+		zone:ClearAllPoints()
+		zone:SetPoint("CENTER", screen, "BOTTOMLEFT", x, y)
+		zone:Show()
+		zone:RegisterAutoHide(0)
 	end
 
 	local pingMode = owner:GetAttribute("pc-ping")
@@ -68,8 +110,16 @@ SecureHandlerWrapScript(button, "OnClick", controller, [[
 
 	local message = mode
 	local macro
-	if mode == "attack" then
-		macro = (owner:GetAttribute("pc-autotarget") and "/target [@mouseover]\n" or "") .. "/petattack [@mouseover]"
+	if mode == "follow" then
+		macro = "/petfollow"
+	elseif mode == "attack" then
+		macro = "/petattack [@mouseover]"
+		if owner:GetAttribute("pc-autotarget") then
+			macro = "/target [@mouseover]\n" .. macro
+		end
+		if owner:GetAttribute("pc-afterfight") == "return" then
+			macro = "/petfollow\n" .. macro -- after the kill the pet returns to its last order: following you
+		end
 		if ping then
 			macro = macro .. "\n/ping [@mouseover" .. pingSuffix .. "1"
 		end
@@ -130,6 +180,12 @@ local function FindGamepadInteractButton()
 	return name
 end
 
+-- Size the tap zone so the cursor may drift ns.TAP_SLOP cursor units (about pixels) either way.
+local function SizeZone()
+	local size = 2 * ns.TAP_SLOP / zone:GetEffectiveScale()
+	zone:SetSize(size, size)
+end
+
 -- Push the saved settings into the secure frames. Only possible outside combat lockdown; returns false
 -- (and retries after combat) otherwise.
 function ns.ApplySecureSettings()
@@ -146,7 +202,11 @@ function ns.ApplySecureSettings()
 	controller:SetAttribute("pc-confirm", db.confirm)
 	controller:SetAttribute("pc-gpbutton", gpName)
 	controller:SetAttribute("pc-autotarget", db.autoTarget)
+	controller:SetAttribute("pc-afterfight", db.afterFight)
+	controller:SetAttribute("pc-doubletap", db.followDoubleTap)
 	controller:SetAttribute("pc-ping", C_Ping.IsPingSystemEnabled() and db.ping or "off")
+	SizeZone()
+	zone:Hide()
 
 	local driver = "off"
 	if db.enabled then
@@ -167,5 +227,12 @@ end
 function ns.RestoreBinding()
 	if not InCombatLockdown() then
 		SecureHandlerExecute(controller, REBIND)
+	end
+end
+
+-- The UI scale changes the tap zone's size in screen pixels.
+function ns.OnUIScaleChanged()
+	if not InCombatLockdown() then
+		SizeZone()
 	end
 end

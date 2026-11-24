@@ -1,17 +1,21 @@
 local addonName, ns = ...
 
-local DB_VERSION = 2
+local DB_VERSION = 3
 
 local defaults = {
 	enabled = true,
 	key = "CTRL-BUTTON2",  -- order chord (bindings only see clicks on the 3D world)
-	followKey = "",        -- follow chord, "" = none
+	followKey = "",        -- separate follow chord, "" = none
+	followDoubleTap = true, -- double-tapping the order chord makes the pet follow you
+	doubleTapWindow = 0.4, -- seconds between the taps (enforced out of combat; see Secure.lua)
+	afterFight = "stay",   -- stay (return to the last move spot) | return (follow you; /petfollow before attacks)
 	neutral = "attack",    -- order click on a neutral unit: attack | ignore | move (out of combat only)
 	autoTarget = false,    -- attack orders also target the unit
-	ping = "solo",         -- off | solo | always
-	orderText = "cursor",  -- off | cursor | pet
+	ping = "off",         -- off | solo | always
+	orderText = true,      -- floating order text at the cursor
+	orderLine = true,      -- line from the pet's nameplate to the cursor (needs pet nameplates)
 	confirm = "gamepad",   -- how a move order gets placed: gamepad (same click) | rebind (next click)
-	debug = true,
+	debug = false,
 	debugOutput = "tab",   -- tab (own "PetCmd" chat tab) | chat (default chat frame) | none (SavedVariables only)
 }
 ns.defaults = defaults
@@ -37,6 +41,11 @@ local function Migrate(db)
 			db.key = nil -- the old default; take the new one
 		end
 		db.ignoreNeutral, db.followOnSelf, db.debugChat = nil, nil, nil
+	end
+	if (db.version or 1) < 3 then
+		if type(db.orderText) == "string" then
+			db.orderText = db.orderText ~= "off"
+		end
 	end
 	if db.confirm and not CONFIRM_MODES[db.confirm] then
 		db.confirm = nil
@@ -79,15 +88,37 @@ function ns.ChooseMode()
 	return "attack"
 end
 
+local lastTap -- { time, cursorX, cursorY } of the previous order tap; cleared when a modifier is released
+
+-- Second tap of a double-tap: within the time window, the cursor within ns.TAP_SLOP, the modifier held
+-- throughout. Tracked in combat too, though there only the secure tap zone (Secure.lua) decides.
+local function IsDoubleTap()
+	local db = ns.db
+	local x, y = GetCursorPosition()
+	local now = GetTime()
+	local prev = lastTap
+	lastTap = { now, x, y }
+	if not (db.followDoubleTap and prev) or now - prev[1] > db.doubleTapWindow then
+		return false
+	end
+	if math.abs(x - prev[2]) > ns.TAP_SLOP or math.abs(y - prev[3]) > ns.TAP_SLOP then
+		return false
+	end
+	lastTap = nil -- a third tap starts a new pair
+	return true
+end
+
 ns.button:SetScript("PreClick", function(self, mouseButton, down)
 	if not down then
 		return
 	end
+	local doubleTap = IsDoubleTap()
 	if InCombatLockdown() then
-		ns.Log("click: in combat, secure fallback decides (mouseover exists=%s)", UnitExists("mouseover"))
+		ns.Log("click: in combat, secure code decides (mouseover exists=%s, double-tap by the clock=%s)",
+			UnitExists("mouseover"), doubleTap)
 		return
 	end
-	local mode = ns.ChooseMode()
+	local mode = doubleTap and "follow" or ns.ChooseMode()
 	local throttled = ns.PingWanted() and ns.PingThrottled()
 	self:SetAttribute("pc-override", mode)
 	self:SetAttribute("pc-noping", throttled or nil)
@@ -117,6 +148,8 @@ ns.button:HookScript("PostClick", function(self, mouseButton, down)
 		ns.ShowOrder("attack", UnitName("mouseover"))
 	elseif order == "move" or order == "move-tap" then
 		ns.ShowOrder("move")
+	elseif order == "follow" then
+		ns.ShowOrder("follow")
 	end
 	ns.Log("PostClick order=%s macro=%s pending=%s binding=%s", order, (macro:gsub("\n", " | ")),
 		C_PetInfo.IsPetOrderMoveToPending(), BindingAction())
@@ -200,6 +233,17 @@ function handlers.PET_ORDER_MOVE_TO_PENDING_CHANGED(isPending)
 	end
 end
 
+function handlers.MODIFIER_STATE_CHANGED(key, down)
+	if down == 0 then
+		lastTap = nil -- releasing the modifier ends a double-tap
+	end
+end
+
+function handlers.UI_SCALE_CHANGED()
+	ns.OnUIScaleChanged()
+end
+handlers.DISPLAY_SIZE_CHANGED = handlers.UI_SCALE_CHANGED
+
 function handlers.PET_ATTACK_START()
 	ns.Log("pet attack start")
 end
@@ -219,9 +263,11 @@ end
 
 local function Status()
 	local db = ns.db
-	ns.Print("%s | order %s | follow %s | neutral %s | target %s | ping %s | text %s | confirm %s",
-		db.enabled and "on" or "off", ns.ChordText(db.key), ns.ChordText(db.followKey), db.neutral,
-		tostring(db.autoTarget), db.ping, db.orderText, db.confirm)
+	ns.Print("%s | order %s | follow %s, double-tap %s (%.2f s) | neutral %s | target %s | after fight %s",
+		db.enabled and "on" or "off", ns.ChordText(db.key), ns.ChordText(db.followKey), tostring(db.followDoubleTap),
+		db.doubleTapWindow, db.neutral, tostring(db.autoTarget), db.afterFight)
+	ns.Print("ping %s | order text %s | order line %s (pet nameplates %s) | confirm %s", db.ping,
+		tostring(db.orderText), tostring(db.orderLine), tostring(ns.PetNameplatesEnabled()), db.confirm)
 	ns.Print("binding now: %s, state %s, gamepad interact button %s, debug %s (%s)", tostring(BindingAction()),
 		tostring(ns.controller:GetAttribute("state-pc")), tostring(ns.controller:GetAttribute("pc-gpbutton")),
 		db.debug and "on" or "off", db.debugOutput)

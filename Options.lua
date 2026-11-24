@@ -25,6 +25,15 @@ function ChordControl:Init(initializer)
 	self.setting = initializer.data.setting
 	self.cbrHandles:SetOnValueChangedCallback(self.setting:GetVariable(), self.Refresh, self)
 	self:Refresh()
+	self:EvaluateState()
+end
+
+-- Grayed out while a modify predicate (e.g. "Pet Commander is enabled") fails.
+function ChordControl:EvaluateState()
+	SettingsListElementMixin.EvaluateState(self)
+	local enabled = self:GetElementData():EvaluateModifyPredicates()
+	self.Button:SetEnabled(enabled)
+	self:DisplayEnabled(enabled)
 end
 
 function ChordControl:Release()
@@ -82,7 +91,18 @@ function ns.CreateOptions()
 	end
 	local db, defaults = ns.db, ns.defaults
 	local category, layout = Settings.RegisterVerticalLayoutCategory("Pet Commander")
-	local String, Boolean = Settings.VarType.String, Settings.VarType.Boolean
+	local String, Boolean, Number = Settings.VarType.String, Settings.VarType.Boolean, Settings.VarType.Number
+	local ENABLED_VARIABLE = "PetCommander_enabled"
+
+	-- Every row but "Enable" grays out while Pet Commander is disabled. AddEvaluateStateCVar re-evaluates the
+	-- row when any setting variable changes, not only CVars.
+	local function Gate(initializer)
+		initializer:AddModifyPredicate(function()
+			return db.enabled
+		end)
+		initializer:AddEvaluateStateCVar(ENABLED_VARIABLE)
+		return initializer
+	end
 
 	local function Header(text)
 		layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(text))
@@ -105,11 +125,20 @@ function ns.CreateOptions()
 			end)
 	end
 
+	local function Checkbox(setting, tooltip)
+		return Gate(Settings.CreateCheckbox(category, setting, tooltip))
+	end
+
+	local function Dropdown(setting, list, tooltip)
+		return Gate(Settings.CreateDropdown(category, setting, Choices(list), tooltip))
+	end
+
 	local function ChordRow(setting, label, tooltip, clearable)
 		local initializer = Settings.CreateElementInitializer("PetCommanderChordControlTemplate",
 			{ name = label, tooltip = tooltip, setting = setting, clearable = clearable })
 		initializer:AddSearchTags(label)
 		layout:AddInitializer(initializer)
+		return Gate(initializer)
 	end
 
 	Settings.CreateCheckbox(category, Setting("enabled", Boolean, "Enable Pet Commander", true),
@@ -122,7 +151,7 @@ function ns.CreateOptions()
 			followSetting:SetValue("") -- one chord can't do both
 		end
 	end)
-	followSetting = Setting("followKey", String, "Follow me", true, function(value)
+	followSetting = Setting("followKey", String, "Follow me key", true, function(value)
 		if value ~= "" and value == db.key then
 			db.followKey = ""
 			ns.Print("that chord already gives orders")
@@ -131,47 +160,85 @@ function ns.CreateOptions()
 	ChordRow(keySetting, "Order",
 		"Click, then press the chord. Over an attackable unit the pet attacks it; anywhere else it moves to that "
 			.. "spot and stays. The binding only sees clicks on the game world, never on the interface.", false)
-	ChordRow(followSetting, "Follow me",
-		"Click, then press the chord that makes the pet follow you. Right-click the button to remove it.", true)
+	local doubleTap = Checkbox(Setting("followDoubleTap", Boolean, "Double-tap to follow", true),
+		"Tap the order chord twice without moving the cursor (keep the modifier held) to make the pet follow you. "
+			.. "The first tap still gives its order.")
+	local windowOptions = Settings.CreateSliderOptions(0.2, 1, 0.05)
+	windowOptions:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, function(value)
+		return ("%.2f s"):format(value)
+	end)
+	local window = Gate(Settings.CreateSlider(category, Setting("doubleTapWindow", Number, "Double-tap window"),
+		windowOptions, "How soon the second tap must follow the first. Out of combat this is exact. In combat "
+			.. "Blizzard's secure code has no clock, so there a double-tap is any second tap with the modifier held "
+			.. "throughout and the cursor not moved."))
+	window:SetParentInitializer(doubleTap, function()
+		return db.followDoubleTap
+	end)
+	ChordRow(followSetting, "Follow me key",
+		"A separate chord that makes the pet follow you. Click, then press the chord; right-click the button to "
+			.. "remove it.", true)
 
 	Header("Orders")
-	Settings.CreateDropdown(category, Setting("neutral", String, "Neutral units"), Choices({
+	Dropdown(Setting("neutral", String, "Neutral units"), {
 		{ "attack", "Attack", "Neutral (yellow) units are attacked like hostile ones." },
 		{ "ignore", "Ignore", "Clicking a neutral unit does nothing." },
 		{ "move", "Move there", "Clicking a neutral unit moves the pet to that spot." },
-	}), "What an order click on a neutral unit, such as a critter, does. In combat Blizzard's secure code can't "
+	}, "What an order click on a neutral unit, such as a critter, does. In combat Blizzard's secure code can't "
 		.. "tell neutral from hostile, so neutral units are always attacked then.")
-	Settings.CreateCheckbox(category, Setting("autoTarget", Boolean, "Target what the pet attacks", true),
+	Checkbox(Setting("autoTarget", Boolean, "Target what the pet attacks", true),
 		"Attack orders also make the unit your target.")
+	Dropdown(Setting("afterFight", String, "After a fight", true), {
+		{ "stay", "Go back to its last move spot", "The game's default: the pet returns to where you last sent it." },
+		{ "return", "Come back to me", "Each attack order starts with a follow order, so after the fight the pet "
+			.. "comes back to you instead of to its last move spot." },
+	}, "Where the pet goes when its target dies or the fight ends. A follow order can't be sent automatically "
+		.. "when combat ends, because pet orders need a key press or click.")
 
 	Header("Feedback")
-	Settings.CreateDropdown(category, Setting("ping", String, "Pings", true), Choices({
+	Dropdown(Setting("ping", String, "Pings", true), {
 		{ "off", "Off" },
 		{ "solo", "Only when not in a group", "Pings are visible to your whole party or raid." },
 		{ "always", "Always", "Pings are visible to your whole party or raid." },
-	}), "Ping the attacked unit (Attack) or the move spot (On My Way). The game allows about 3 pings every "
+	}, "Ping the attacked unit (Attack) or the move spot (On My Way). The game allows about 3 pings every "
 		.. "5 seconds; outside combat Pet Commander skips pings that would exceed it.")
-	Settings.CreateDropdown(category, Setting("orderText", String, "Order text"), Choices({
-		{ "off", "Off" },
-		{ "cursor", "At the cursor" },
-		{ "pet", "Above the pet", "Needs friendly pet nameplates; otherwise shown at the cursor." },
-	}), "A short floating message when an order goes out.")
+	Checkbox(Setting("orderText", Boolean, "Order text at the cursor"),
+		"A short floating \"Attack\", \"Move\" or \"Follow\" where you clicked.")
+	local platesSetting = Settings.RegisterProxySetting(category, "PetCommander_petNameplates", Boolean,
+		"Show pet nameplates", ns.PetNameplatesEnabled(),
+		function()
+			return ns.PetNameplatesEnabled()
+		end,
+		function(value)
+			if InCombatLockdown() then
+				ns.Print("nameplate settings can't be changed in combat")
+				return
+			end
+			C_CVar.SetCVar(ns.PET_NAMEPLATE_CVAR, value and "1" or "0")
+		end)
+	local plates = Checkbox(platesSetting,
+		"The game's friendly pet nameplates (the " .. ns.PET_NAMEPLATE_CVAR .. " setting), which the line below "
+			.. "starts from.")
+	local line = Checkbox(Setting("orderLine", Boolean, "Line from the pet to the order"),
+		"Briefly draw an arrow from your pet's nameplate to where you clicked. Needs pet nameplates.")
+	line:SetParentInitializer(plates, function()
+		return ns.PetNameplatesEnabled()
+	end)
 
 	Header("Debugging")
-	Settings.CreateCheckbox(category, Setting("debug", Boolean, "Debug log", false, function(value)
+	Checkbox(Setting("debug", Boolean, "Debug log", false, function(value)
 		if value and db.debugOutput == "tab" then
 			ns.OpenLogTab()
 		end
 	end), "Log every click, binding change and order. The log is kept in Pet Commander's saved variables.")
-	Settings.CreateDropdown(category, Setting("debugOutput", String, "Debug output", false, function(value)
+	Dropdown(Setting("debugOutput", String, "Debug output", false, function(value)
 		if value == "tab" then
 			ns.OpenLogTab()
 		end
-	end), Choices({
+	end), {
 		{ "tab", "PetCmd chat tab" },
 		{ "chat", "Main chat window" },
 		{ "none", "Saved variables only" },
-	}), "Where debug lines are shown.")
+	}, "Where debug lines are shown.")
 
 	Settings.RegisterAddOnCategory(category)
 	ns.category = category

@@ -2,7 +2,7 @@
 ## Title: Pet Commander
 ## Notes: RTS-style pet control: modifier-click the world to send your pet to attack or move.
 ## Author: OMGparticles
-## Version: 0.2.0
+## Version: 0.3.0
 ## SavedVariables: PetCommanderDB
 ## IconTexture: Interface\Icons\Ability_Hunter_Pet_Goto
 ## Category: Combat
