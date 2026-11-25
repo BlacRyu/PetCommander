@@ -104,26 +104,49 @@ function ns.PetNameplatesEnabled()
 end
 
 -- Draw from the pet's nameplate to (x, y) in UIParent coordinates. Returns true, or false and why not.
+-- Every step is checked separately: anchoring to a nameplate (which has secret anchoring) may make later
+-- calls on the line fail, and the error names the step that did.
 local function DrawPointer(kind, x, y)
 	local plate, why = ns.PetNameplate()
 	if not plate then
 		return false, why
 	end
-	shaft:ClearAllPoints()
-	local ok, problem = pcall(shaft.SetStartPoint, shaft, "CENTER", plate, 0, 0)
-	if not ok then
-		return false, "can't anchor to the nameplate: " .. tostring(problem)
-	end
-	shaft:SetEndPoint("BOTTOMLEFT", UIParent, x, y)
 	local r, g, b = COLORS[kind]:GetRGB()
-	shaft:SetGradient("HORIZONTAL", CreateColor(r, g, b, 0.15), CreateColor(r, g, b, 0.95))
-	marker:ClearAllPoints()
-	marker:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
-	marker:SetColorTexture(r, g, b, 0.95)
-	shaft:Show()
-	marker:Show()
-	return true
+	local steps = {
+		{ "clear points", shaft.ClearAllPoints, shaft },
+		{ "start point", shaft.SetStartPoint, shaft, "CENTER", plate, 0, 0 },
+		{ "end point", shaft.SetEndPoint, shaft, "BOTTOMLEFT", UIParent, x, y },
+		{ "marker", function()
+			marker:ClearAllPoints()
+			marker:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
+			marker:SetColorTexture(r, g, b, 0.95)
+		end },
+	}
+	for _, step in ipairs(steps) do
+		local ok, problem = pcall(step[2], unpack(step, 3))
+		if not ok then
+			return false, ("%s failed: %s"):format(step[1], tostring(problem))
+		end
+	end
+	-- the gradient is a nicety; fall back to a plain colour if lines don't take one
+	local note = ""
+	if not pcall(shaft.SetGradient, shaft, "HORIZONTAL", CreateColor(r, g, b, 0.15), CreateColor(r, g, b, 0.95)) then
+		shaft:SetColorTexture(r, g, b, 0.9)
+		note = " (no gradient)"
+	end
+	local ok, problem = pcall(function()
+		shaft:Show()
+		marker:Show()
+		pointerAnim:Stop()
+		pointerAnim:Play()
+	end)
+	if not ok then
+		return false, "show/animate failed: " .. tostring(problem)
+	end
+	return true, "drawn" .. note
 end
+
+local reported -- first line problem of the session, printed once so it can be reported
 
 -- kind: "attack" | "move" | "follow"; name: the target's name for attacks (secret names are left out)
 function ns.ShowOrder(kind, name)
@@ -135,15 +158,6 @@ function ns.ShowOrder(kind, name)
 	local cx, cy = GetCursorPosition()
 	local uiScale = UIParent:GetEffectiveScale()
 	local x, y = cx / uiScale, cy / uiScale
-
-	if db.orderLine and kind ~= "follow" then
-		local drawn, why = DrawPointer(kind, x, y)
-		if drawn then
-			pointerAnim:Stop()
-			pointerAnim:Play()
-		end
-		ns.Log("order line: %s", drawn and "drawn" or why)
-	end
 
 	if db.orderText then
 		local text = AcquireText()
@@ -158,6 +172,23 @@ function ns.ShowOrder(kind, name)
 		text:Show()
 		text.anim:Stop()
 		text.anim:Play()
+	end
+
+	if db.orderLine and kind ~= "follow" then
+		local ok, drawn, why = pcall(DrawPointer, kind, x, y)
+		if not ok then
+			drawn, why = false, "error: " .. tostring(drawn)
+		end
+		if not drawn then
+			shaft:Hide()
+			marker:Hide()
+			db.lastLineProblem = why
+			if not reported then
+				reported = true
+				ns.Print("couldn't draw the order line: %s", why)
+			end
+		end
+		ns.Log("order line: %s", why)
 	end
 end
 
