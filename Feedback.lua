@@ -17,11 +17,11 @@ local SPEECH_DURATION = 1.6
 
 local SPEECH = {
 	attack = { "Attacking!", "Yes Sir!", "Charge!", "Leave this one to me!", "Grrr!" },
-	move = { "On my way.", "Yes Sir!", "Moving.", "As you wish." },
-	follow = { "By your side.", "Yes Sir!", "Right behind you.", "Coming!" },
+	move = { "On my way.", "Yes Sir!", "Moving.", "As you wish.", "Right away." },
+	follow = { "By your side.", "Yes Sir!", "Right behind you.", "Coming!", "Falling back." },
 }
 local BATTLE_CRIES = { Alliance = "For the Alliance!", Horde = "For the Horde!" }
-local BATTLE_CRY_CHANCE = 0.25 -- when attacking an enemy player
+local BATTLE_CRY_CHANCE = 0.05 -- when attacking an enemy player
 
 -- The CVar behind friendly player pet nameplates, which include your own pet's.
 ns.PET_NAMEPLATE_CVAR = "nameplateShowFriendlyPlayerPets"
@@ -118,6 +118,7 @@ local SYMBOLS = {
 -- The ping marker flipbooks: 21 frames in a 4 x 6 grid over 0.7 s (Blizzard_PingUI.xml), shown at this scale.
 local FLIPBOOK_ROWS, FLIPBOOK_COLUMNS, FLIPBOOK_FRAMES, FLIPBOOK_DURATION = 4, 6, 21, 0.7
 local FLIPBOOK_SCALE = 0.55
+local SYMBOL_GAP = 2 -- between the nameplate and the symbol below it / the speech above it
 
 local overhead = CreateFrame("Frame", nil, UIParent)
 overhead:SetAllPoints()
@@ -222,8 +223,8 @@ function ns.PetNameplatesEnabled()
 	return C_CVar.GetCVarBool(ns.PET_NAMEPLATE_CVAR)
 end
 
--- Show the style's symbol for this order above the nameplate; returns its height.
-local function ShowSymbol(plate, spec, offset, r, g, b)
+-- Show the style's symbol for this order just below the nameplate, between it and the pet's head.
+local function ShowSymbol(plate, spec, r, g, b)
 	symbol:Hide()
 	flipAnim:Stop()
 	flipSymbol:Hide()
@@ -232,13 +233,13 @@ local function ShowSymbol(plate, spec, offset, r, g, b)
 		flipSymbol:SetAtlas(spec.flipbook, false)
 		flipSymbol:SetSize(width, height)
 		flipSymbol:ClearAllPoints()
-		flipSymbol:SetPoint("BOTTOM", plate, "TOP", spec.x * FLIPBOOK_SCALE, offset)
+		flipSymbol:SetPoint("TOP", plate, "BOTTOM", spec.x * FLIPBOOK_SCALE, -SYMBOL_GAP)
 		flipSymbol:Show()
 		flipAnim:Play()
-		return height
+		return
 	end
 	symbol:ClearAllPoints()
-	symbol:SetPoint("BOTTOM", plate, "TOP", 0, offset)
+	symbol:SetPoint("TOP", plate, "BOTTOM", 0, -SYMBOL_GAP)
 	symbol:SetSize(spec.size, spec.size)
 	symbol:SetVertexColor(1, 1, 1)
 	symbol:SetDesaturated(false)
@@ -257,22 +258,20 @@ local function ShowSymbol(plate, spec, offset, r, g, b)
 		symbol:SetVertexColor(r, g, b)
 	end
 	symbol:Show()
-	return spec.size
 end
 
+-- The symbol goes below the nameplate, the speech above it.
 local function ShowOverhead(plate, kind, enemyPlayer)
 	local db = ns.db
-	local offset = 2
 	anchoredPlate = plate
 	local style = SYMBOLS[db.overhead]
 	if style then
-		local spec = style[kind] or style
-		offset = offset + ShowSymbol(plate, spec, offset, COLORS[kind]:GetRGB()) + 2
+		ShowSymbol(plate, style[kind] or style, COLORS[kind]:GetRGB())
 		Restart(symbolFrame)
 	end
 	if db.petSpeech then
 		speech:ClearAllPoints()
-		speech:SetPoint("BOTTOM", plate, "TOP", 0, offset)
+		speech:SetPoint("BOTTOM", plate, "TOP", 0, SYMBOL_GAP)
 		speech:SetText("\"" .. PickLine(kind, enemyPlayer) .. "\"")
 		Restart(speech)
 	end

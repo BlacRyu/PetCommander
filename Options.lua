@@ -242,17 +242,16 @@ function ns.CreateOptions()
 			return ns.PetNameplatesEnabled()
 		end)
 	end
-	NeedsNameplates(Dropdown(Setting("overhead", String, "Symbol above the pet"), {
-		{ "ping", "Ping icons", "The ping wheel's Attack, On My Way and Assist icons in red, green and blue." },
-		{ "pinganimated", "Animated ping markers", "The ping markers' own animations." },
+	NeedsNameplates(Dropdown(Setting("overhead", String, "Pet command icons"), {
+		{ "ping", "Static icons", "Static icons taken from the ping wheel." },
+		{ "pinganimated", "Animated icons", "Animated icons taken from the ping wheel." },
 		{ "wc3", "Warcraft III", "Warcraft III's Attack, Move and Stop command icons." },
 		{ "petbar", "Pet bar icons", "The pet action bar's Attack, Move To and Follow icons." },
-		{ "exclamation", "Exclamation mark", "An exclamation mark in the order's colour." },
+		{ "exclamation", "Exclamation mark", "A colored exclamation mark over the pet's head." },
 		{ "off", "Off" },
-	}, "Flash a symbol above your pet's nameplate when it gets an order. Needs pet nameplates."))
+	}, "Flashes a symbol above your pet's head when it gets an order. The pet's nameplate must be visible."))
 	NeedsNameplates(Checkbox(Setting("petSpeech", Boolean, "Pet speech"),
-		"Your pet answers above its nameplate (\"Yes Sir!\", \"On my way.\", ...). Attacking an enemy player "
-			.. "sometimes gets a battle cry instead. Needs pet nameplates."))
+		"Your pet replies to your commands with speech bubbles. Pet nameplates must be visible."))
 
 	Header("Debugging")
 	Checkbox(Setting("debug", Boolean, "Debug log", false, function(value)
