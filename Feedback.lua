@@ -63,8 +63,10 @@ end
 -- Nameplate positions are secret in 12.x (GetCenter/GetRect are SecretWhenAnchoringSecret), so the line is
 -- anchored to the nameplate instead of drawn from coordinates. Without the angle there's no arrowhead; the
 -- line fades in along its length (a gradient follows the line's own direction) and ends in a diamond marker.
-local pointerFrame = CreateFrame("Frame", nil, UIParent)
-pointerFrame:SetAllPoints()
+-- A region anchored to a nameplate may not also depend on UIParent ("Not allowed to depend on UIParent"), so
+-- the pointer lives on WorldFrame, where the nameplates are, and the click end is anchored to WorldFrame too.
+local pointerFrame = CreateFrame("Frame", nil, WorldFrame)
+pointerFrame:SetAllPoints(WorldFrame)
 pointerFrame:SetFrameStrata("HIGH")
 pointerFrame:EnableMouse(false)
 local shaft = pointerFrame:CreateLine(nil, "ARTWORK")
@@ -103,22 +105,25 @@ function ns.PetNameplatesEnabled()
 	return C_CVar.GetCVarBool(ns.PET_NAMEPLATE_CVAR)
 end
 
--- Draw from the pet's nameplate to (x, y) in UIParent coordinates. Returns true, or false and why not.
+-- Draw from the pet's nameplate to the cursor position (cx, cy from GetCursorPosition). Returns true, or false
+-- and why not.
 -- Every step is checked separately: anchoring to a nameplate (which has secret anchoring) may make later
 -- calls on the line fail, and the error names the step that did.
-local function DrawPointer(kind, x, y)
+local function DrawPointer(kind, cx, cy)
 	local plate, why = ns.PetNameplate()
 	if not plate then
 		return false, why
 	end
+	local scale = pointerFrame:GetEffectiveScale()
+	local x, y = cx / scale, cy / scale
 	local r, g, b = COLORS[kind]:GetRGB()
 	local steps = {
 		{ "clear points", shaft.ClearAllPoints, shaft },
 		{ "start point", shaft.SetStartPoint, shaft, "CENTER", plate, 0, 0 },
-		{ "end point", shaft.SetEndPoint, shaft, "BOTTOMLEFT", UIParent, x, y },
+		{ "end point", shaft.SetEndPoint, shaft, "BOTTOMLEFT", WorldFrame, x, y },
 		{ "marker", function()
 			marker:ClearAllPoints()
-			marker:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
+			marker:SetPoint("CENTER", WorldFrame, "BOTTOMLEFT", x, y)
 			marker:SetColorTexture(r, g, b, 0.95)
 		end },
 	}
@@ -175,7 +180,7 @@ function ns.ShowOrder(kind, name)
 	end
 
 	if db.orderLine and kind ~= "follow" then
-		local ok, drawn, why = pcall(DrawPointer, kind, x, y)
+		local ok, drawn, why = pcall(DrawPointer, kind, cx, cy)
 		if not ok then
 			drawn, why = false, "error: " .. tostring(drawn)
 		end
