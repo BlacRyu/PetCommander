@@ -93,29 +93,87 @@ end
 
 local SYMBOLS = {
 	icons = {
-		attack = { atlas = "Crosshair_Attack_64", size = 24 },
-		move = { atlas = "NPE_ArrowDown", size = 24 },
+		attack = { atlas = "Crosshair_Attack_64", size = 24, tint = true },
+		move = { arrow = true, size = 26 }, -- drawn with lines: the game's arrows are chevrons without a tail
 		follow = { square = true, size = 12 },
 	},
-	exclamation = { atlas = "NPE_ExclamationPoint", size = 24 },
+	petbar = { -- the pet action bar's own icons
+		attack = { texture = PET_ATTACK_TEXTURE or "Interface\Icons\Ability_GhoulFrenzy", size = 24 },
+		move = { texture = PET_MOVE_TO_TEXTURE or "Interface\Icons\Ability_Hunter_Pet_Goto", size = 24 },
+		follow = { texture = PET_FOLLOW_TEXTURE or "Interface\Icons\Ability_Tracking", size = 24 },
+	},
+	exclamation = { atlas = "NPE_ExclamationPoint", size = 24, tint = true },
 }
+local ARROW_THICKNESS = 6
 
 local overhead = CreateFrame("Frame", nil, UIParent)
 overhead:SetAllPoints()
 overhead:SetFrameStrata("HIGH")
 overhead:EnableMouse(false)
 
-local symbol = overhead:CreateTexture(nil, "OVERLAY")
-symbol:Hide()
-symbol.anim = AddFade(symbol, SYMBOL_DURATION, function()
-	symbol:Hide()
+-- The symbol (a texture, or the arrow's lines) lives on its own frame so one fade covers all its parts.
+local symbolFrame = CreateFrame("Frame", nil, overhead)
+symbolFrame:SetAllPoints()
+symbolFrame:Hide()
+symbolFrame.anim = AddFade(symbolFrame, SYMBOL_DURATION, function()
+	symbolFrame:Hide()
 end)
+local symbol = symbolFrame:CreateTexture(nil, "OVERLAY")
+local arrow = {}
+for i = 1, 3 do
+	local line = symbolFrame:CreateLine(nil, "OVERLAY")
+	line:SetThickness(ARROW_THICKNESS)
+	arrow[i] = line
+end
 
 local speech = overhead:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 speech:SetShadowOffset(1, -1)
 speech:Hide()
 speech.anim = AddFade(speech, SPEECH_DURATION, function()
 	speech:Hide()
+end)
+
+local anchoredPlate -- the nameplate the overhead feedback is anchored to
+
+-- A thick downward arrow with a tail, its tip `bottom` above the nameplate. Lines anchored with both ends to
+-- the nameplate depend on nothing else, so they are allowed.
+local function DrawArrow(plate, bottom, size, r, g, b)
+	local head = size * 0.42
+	local segments = {
+		{ 0, bottom + size, 0, bottom + ARROW_THICKNESS / 2 }, -- tail
+		{ 0, bottom, -head * 0.8, bottom + head },             -- left half of the head
+		{ 0, bottom, head * 0.8, bottom + head },              -- right half
+	}
+	for i, segment in ipairs(segments) do
+		local line = arrow[i]
+		line:ClearAllPoints()
+		line:SetStartPoint("TOP", plate, segment[1], segment[2])
+		line:SetEndPoint("TOP", plate, segment[3], segment[4])
+		line:SetColorTexture(r, g, b, 0.95)
+		line:Show()
+	end
+end
+
+local function HideOverhead()
+	symbolFrame.anim:Stop()
+	symbolFrame:Hide()
+	speech.anim:Stop()
+	speech:Hide()
+	anchoredPlate = nil
+end
+
+-- When the pet's nameplate goes away (out of range, hidden), drop the feedback instead of leaving it frozen
+-- where the nameplate last was.
+local events = CreateFrame("Frame")
+events:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
+events:SetScript("OnEvent", function(_, _, unitToken)
+	if not anchoredPlate then
+		return
+	end
+	local ok, plate = pcall(C_NamePlate.GetNamePlateForUnit, unitToken)
+	if ok and plate == anchoredPlate then
+		HideOverhead()
+	end
 end)
 
 local lastLine = {}
@@ -163,22 +221,37 @@ local function ShowOverhead(plate, kind, enemyPlayer)
 	local db = ns.db
 	local r, g, b = COLORS[kind]:GetRGB()
 	local offset = 2
+	anchoredPlate = plate
 	if db.overhead ~= "off" then
 		local spec = SYMBOLS[db.overhead]
 		spec = spec[kind] or spec
-		symbol:ClearAllPoints()
-		symbol:SetPoint("BOTTOM", plate, "TOP", 0, offset)
-		symbol:SetSize(spec.size, spec.size)
-		symbol:SetVertexColor(1, 1, 1)
-		if spec.square then
-			symbol:SetColorTexture(r, g, b, 0.95)
-			symbol:SetDesaturated(false)
-		else
-			symbol:SetAtlas(spec.atlas)
-			symbol:SetDesaturated(true)
-			symbol:SetVertexColor(r, g, b)
+		for _, line in ipairs(arrow) do
+			line:Hide()
 		end
-		Restart(symbol)
+		symbol:Hide()
+		if spec.arrow then
+			DrawArrow(plate, offset, spec.size, r, g, b)
+		else
+			symbol:ClearAllPoints()
+			symbol:SetPoint("BOTTOM", plate, "TOP", 0, offset)
+			symbol:SetSize(spec.size, spec.size)
+			symbol:SetVertexColor(1, 1, 1)
+			symbol:SetDesaturated(false)
+			if spec.square then
+				symbol:SetColorTexture(r, g, b, 0.95)
+			elseif spec.atlas then
+				symbol:SetAtlas(spec.atlas)
+			else
+				symbol:SetTexture(spec.texture)
+				symbol:SetTexCoord(0.08, 0.92, 0.08, 0.92) -- trim the icon border
+			end
+			if spec.tint then
+				symbol:SetDesaturated(true)
+				symbol:SetVertexColor(r, g, b)
+			end
+			symbol:Show()
+		end
+		Restart(symbolFrame)
 		offset = offset + spec.size + 2
 	end
 	if db.petSpeech then
@@ -213,8 +286,7 @@ function ns.ShowOrder(kind, name, enemyPlayer)
 		local ok, problem = pcall(ShowOverhead, plate, kind, enemyPlayer)
 		if not ok then
 			why = "error: " .. tostring(problem)
-			symbol:Hide()
-			speech:Hide()
+			HideOverhead()
 			if not reported then
 				reported = true
 				ns.Print("couldn't show the overhead feedback: %s", problem)

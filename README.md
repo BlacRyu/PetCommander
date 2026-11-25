@@ -12,9 +12,10 @@ RTS-style pet control for World of Warcraft: Forever. Hold a modifier and click 
 pet follow you; a separate follow chord can be set too. Your own character can't be clicked in the world,
 so "follow" can't be a click on yourself.
 
-Default order chord: **Shift + Right Mouse** (Ctrl clashes with Ctrl+S, which toggles sound, and with
-Ctrl+click, which pauses the camera's auto-follow). While a chord is bound, that modifier-drag no longer
-turns the camera, and Shift + right-click on a corpse gives an order instead of looting.
+Default order chord: **Shift + Left Mouse** (Ctrl clashes with Ctrl+S, which toggles sound, and with
+Ctrl+click, which pauses the camera's auto-follow; Shift + right-click is the game's loot modifier on
+corpses). Prefer right click, as in most RTS games? Set Shift + Right Mouse in the options. While a chord is
+bound, that modifier-drag no longer turns the camera.
 
 > **Status: prototype.** The debug log (off by default) goes to its own `PetCmd` chat tab.
 
@@ -32,7 +33,7 @@ Everything grays out while *Enable Pet Commander* is off.
   goes after a fight (back to its last move spot, or back to you: attack orders then start with a follow).
 - **Feedback:** pings (Attack on the target, On My Way on the move spot; off, only when not in a group, or
   always), floating order text at the cursor, and above the pet's nameplate a symbol (icons: red sword,
-  green arrow, blue square; or a coloured exclamation mark) and optional pet speech ("Yes Sir!", "On my way.",
+  green arrow, blue square; the pet bar's own icons; or a coloured exclamation mark) and optional pet speech ("Yes Sir!", "On my way.",
   and now and then "For the Alliance!" / "For the Horde!" when attacking an enemy player). A checkbox toggles
   the game's pet nameplates, which the overhead feedback needs.
 - **Debugging:** the debug log and where it is shown.
@@ -58,6 +59,8 @@ places the order.
 - The game allows about 3 pings every 5 seconds. Outside combat Pet Commander leaves out pings that would go
   over that; in combat it can't (secure code has no clock), so fast clicking may show the game's ping-limit
   message.
+- The overhead feedback lives on the pet's nameplate, so it disappears when the nameplate does (the game
+  shows nameplates up to `nameplateMaxDistance`, 45 yards here).
 - Nothing can connect the pet to the click on screen: nameplate positions are secret, and anything anchored
   to a nameplate may not depend on any other frame. So the overhead feedback sits on the nameplate only.
 - Addons can't see where a move order lands, so "move close to me = follow" isn't possible; double-tap or

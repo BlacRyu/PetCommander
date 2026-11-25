@@ -4,7 +4,7 @@ local DB_VERSION = 4
 
 local defaults = {
 	enabled = true,
-	key = "SHIFT-BUTTON2", -- order chord, "" = none (bindings only see clicks on the 3D world)
+	key = "SHIFT-BUTTON1", -- order chord, "" = none (bindings only see clicks on the 3D world)
 	followKey = "",        -- separate follow chord, "" = none
 	followDoubleTap = true, -- double-tapping the order chord makes the pet follow you
 	doubleTapWindow = 0.4, -- seconds between the taps (enforced out of combat; see Secure.lua)
@@ -13,7 +13,7 @@ local defaults = {
 	autoTarget = false,    -- attack orders also target the unit
 	ping = "off",         -- off | solo | always
 	orderText = true,      -- floating order text at the cursor
-	overhead = "icons",    -- symbol above the pet's nameplate: icons | exclamation | off (needs pet nameplates)
+	overhead = "icons",    -- symbol above the pet's nameplate: icons | petbar | exclamation | off (needs nameplates)
 	petSpeech = false,     -- the pet "says" something above its nameplate
 	confirm = "gamepad",   -- how a move order gets placed: gamepad (same click) | rebind (next click)
 	debug = false,

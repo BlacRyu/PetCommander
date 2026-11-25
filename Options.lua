@@ -244,6 +244,7 @@ function ns.CreateOptions()
 	end
 	NeedsNameplates(Dropdown(Setting("overhead", String, "Symbol above the pet"), {
 		{ "icons", "Icons", "Red sword for attack, green arrow for move, blue square for follow." },
+		{ "petbar", "Pet bar icons", "The pet action bar's Attack, Move To and Follow icons." },
 		{ "exclamation", "Exclamation mark", "An exclamation mark in the order's colour." },
 		{ "off", "Off" },
 	}, "Flash a symbol above your pet's nameplate when it gets an order. Needs pet nameplates."))
