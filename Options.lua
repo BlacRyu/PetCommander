@@ -243,7 +243,9 @@ function ns.CreateOptions()
 		end)
 	end
 	NeedsNameplates(Dropdown(Setting("overhead", String, "Symbol above the pet"), {
-		{ "icons", "Icons", "Red sword for attack, green arrow for move, blue square for follow." },
+		{ "ping", "Ping icons", "The ping wheel's Attack, On My Way and Assist icons in red, green and blue." },
+		{ "pinganimated", "Animated ping markers", "The ping markers' own animations." },
+		{ "wc3", "Warcraft III", "Warcraft III's Attack, Move and Stop command icons." },
 		{ "petbar", "Pet bar icons", "The pet action bar's Attack, Move To and Follow icons." },
 		{ "exclamation", "Exclamation mark", "An exclamation mark in the order's colour." },
 		{ "off", "Off" },

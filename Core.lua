@@ -1,6 +1,6 @@
 local addonName, ns = ...
 
-local DB_VERSION = 4
+local DB_VERSION = 5
 
 local defaults = {
 	enabled = true,
@@ -13,7 +13,8 @@ local defaults = {
 	autoTarget = false,    -- attack orders also target the unit
 	ping = "off",         -- off | solo | always
 	orderText = true,      -- floating order text at the cursor
-	overhead = "icons",    -- symbol above the pet's nameplate: icons | petbar | exclamation | off (needs nameplates)
+	overhead = "ping",     -- symbol above the pet's nameplate (needs nameplates):
+	                       -- ping | pinganimated | wc3 | petbar | exclamation | off
 	petSpeech = false,     -- the pet "says" something above its nameplate
 	confirm = "gamepad",   -- how a move order gets placed: gamepad (same click) | rebind (next click)
 	debug = false,
@@ -57,6 +58,11 @@ local function Migrate(db)
 			db.orderLine = nil
 		end
 		db.lastLineProblem = nil
+	end
+	if (db.version or 1) < 5 then
+		if db.overhead == "icons" then
+			db.overhead = "ping" -- the sword/arrow/square set is gone
+		end
 	end
 	if db.confirm and not CONFIRM_MODES[db.confirm] then
 		db.confirm = nil

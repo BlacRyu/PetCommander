@@ -32,8 +32,9 @@ Everything grays out while *Enable Pet Commander* is off.
 - **Orders:** what clicking a neutral unit does; whether attack orders also target the unit; where the pet
   goes after a fight (back to its last move spot, or back to you: attack orders then start with a follow).
 - **Feedback:** pings (Attack on the target, On My Way on the move spot; off, only when not in a group, or
-  always), floating order text at the cursor, and above the pet's nameplate a symbol (icons: red sword,
-  green arrow, blue square; the pet bar's own icons; or a coloured exclamation mark) and optional pet speech ("Yes Sir!", "On my way.",
+  always), floating order text at the cursor, and above the pet's nameplate a symbol (the ping wheel's icons
+  in red / green / blue; the animated ping markers; Warcraft III command icons; the pet bar's own icons; or a
+  coloured exclamation mark) and optional pet speech ("Yes Sir!", "On my way.",
   and now and then "For the Alliance!" / "For the Horde!" when attacking an enemy player). A checkbox toggles
   the game's pet nameplates, which the overhead feedback needs.
 - **Debugging:** the debug log and where it is shown.

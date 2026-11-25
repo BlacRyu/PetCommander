@@ -91,27 +91,40 @@ end
 -- frame ("Not allowed to depend on UIParent / WorldFrame / Frame"), so nothing can connect the pet to the
 -- click. The symbol and speech are anchored to nothing but the nameplate (their parent doesn't matter).
 
+local TEXTURES = "Interface/AddOns/" .. addonName .. "/textures/"
 local SYMBOLS = {
-	icons = {
-		attack = { atlas = "Crosshair_Attack_64", size = 24, tint = true },
-		move = { arrow = true, size = 26 }, -- drawn with lines: the game's arrows are chevrons without a tail
-		follow = { square = true, size = 12 },
+	ping = { -- the ping wheel's icons (grayscale), tinted with the order colour
+		attack = { atlas = "Ping_Wheel_Icon_Attack_Glow", size = 30, tint = true },
+		move = { atlas = "Ping_Wheel_Icon_OnMyWay_Glow", size = 30, tint = true },
+		follow = { atlas = "Ping_Wheel_Icon_Assist_Glow", size = 30, tint = true },
 	},
-	petbar = { -- the pet action bar's own icons
-		attack = { texture = PET_ATTACK_TEXTURE or "Interface/Icons/Ability_GhoulFrenzy", size = 24 },
-		move = { texture = PET_MOVE_TO_TEXTURE or "Interface/Icons/Ability_Hunter_Pet_Goto", size = 24 },
-		follow = { texture = PET_FOLLOW_TEXTURE or "Interface/Icons/Ability_Tracking", size = 24 },
+	pinganimated = { -- the ping markers' own coloured animations; frame size and x offset from Blizzard_PingUI
+		attack = { flipbook = "Ping_Marker_FlipBook_Attack", width = 55, height = 70, x = -12.2 },
+		move = { flipbook = "Ping_Marker_FlipBook_OnMyWay", width = 50, height = 68, x = 0 },
+		follow = { flipbook = "Ping_Marker_FlipBook_Assist", width = 81, height = 48, x = -17.5 },
+	},
+	wc3 = { -- Warcraft III command card icons, converted to TGA in textures/
+		attack = { texture = TEXTURES .. "BTNAttack", size = 26 },
+		move = { texture = TEXTURES .. "BTNMove", size = 26 },
+		follow = { texture = TEXTURES .. "BTNStop", size = 26 },
+	},
+	petbar = { -- the pet action bar's own icons, their borders trimmed
+		attack = { texture = PET_ATTACK_TEXTURE or "Interface/Icons/Ability_GhoulFrenzy", size = 24, crop = true },
+		move = { texture = PET_MOVE_TO_TEXTURE or "Interface/Icons/Ability_Hunter_Pet_Goto", size = 24, crop = true },
+		follow = { texture = PET_FOLLOW_TEXTURE or "Interface/Icons/Ability_Tracking", size = 24, crop = true },
 	},
 	exclamation = { atlas = "NPE_ExclamationPoint", size = 24, tint = true },
 }
-local ARROW_THICKNESS = 6
+-- The ping marker flipbooks: 21 frames in a 4 x 6 grid over 0.7 s (Blizzard_PingUI.xml), shown at this scale.
+local FLIPBOOK_ROWS, FLIPBOOK_COLUMNS, FLIPBOOK_FRAMES, FLIPBOOK_DURATION = 4, 6, 21, 0.7
+local FLIPBOOK_SCALE = 0.55
 
 local overhead = CreateFrame("Frame", nil, UIParent)
 overhead:SetAllPoints()
 overhead:SetFrameStrata("HIGH")
 overhead:EnableMouse(false)
 
--- The symbol (a texture, or the arrow's lines) lives on its own frame so one fade covers all its parts.
+-- The symbol lives on its own frame so one fade covers whichever texture shows it.
 local symbolFrame = CreateFrame("Frame", nil, overhead)
 symbolFrame:SetAllPoints()
 symbolFrame:Hide()
@@ -119,12 +132,21 @@ symbolFrame.anim = AddFade(symbolFrame, SYMBOL_DURATION, function()
 	symbolFrame:Hide()
 end)
 local symbol = symbolFrame:CreateTexture(nil, "OVERLAY")
-local arrow = {}
-for i = 1, 3 do
-	local line = symbolFrame:CreateLine(nil, "OVERLAY")
-	line:SetThickness(ARROW_THICKNESS)
-	arrow[i] = line
-end
+
+-- A separate texture for the flipbooks, so their texture coordinates never leak into the static symbol.
+local flipSymbol = symbolFrame:CreateTexture(nil, "OVERLAY")
+flipSymbol:Hide()
+local flipAnim = flipSymbol:CreateAnimationGroup()
+local flip = flipAnim:CreateAnimation("FlipBook")
+flip:SetFlipBookRows(FLIPBOOK_ROWS)
+flip:SetFlipBookColumns(FLIPBOOK_COLUMNS)
+flip:SetFlipBookFrames(FLIPBOOK_FRAMES)
+flip:SetFlipBookFrameWidth(0)
+flip:SetFlipBookFrameHeight(0)
+flip:SetDuration(FLIPBOOK_DURATION)
+flipAnim:SetScript("OnFinished", function()
+	flipSymbol:Hide() -- after the last frame the texture would show the whole sheet
+end)
 
 local speech = overhead:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 speech:SetShadowOffset(1, -1)
@@ -135,26 +157,9 @@ end)
 
 local anchoredPlate -- the nameplate the overhead feedback is anchored to
 
--- A thick downward arrow with a tail, its tip `bottom` above the nameplate. Lines anchored with both ends to
--- the nameplate depend on nothing else, so they are allowed.
-local function DrawArrow(plate, bottom, size, r, g, b)
-	local head = size * 0.42
-	local segments = {
-		{ 0, bottom + size, 0, bottom + ARROW_THICKNESS / 2 }, -- tail
-		{ 0, bottom, -head * 0.8, bottom + head },             -- left half of the head
-		{ 0, bottom, head * 0.8, bottom + head },              -- right half
-	}
-	for i, segment in ipairs(segments) do
-		local line = arrow[i]
-		line:ClearAllPoints()
-		line:SetStartPoint("TOP", plate, segment[1], segment[2])
-		line:SetEndPoint("TOP", plate, segment[3], segment[4])
-		line:SetColorTexture(r, g, b, 0.95)
-		line:Show()
-	end
-end
-
 local function HideOverhead()
+	flipAnim:Stop()
+	flipSymbol:Hide()
 	symbolFrame.anim:Stop()
 	symbolFrame:Hide()
 	speech.anim:Stop()
@@ -217,42 +222,53 @@ function ns.PetNameplatesEnabled()
 	return C_CVar.GetCVarBool(ns.PET_NAMEPLATE_CVAR)
 end
 
+-- Show the style's symbol for this order above the nameplate; returns its height.
+local function ShowSymbol(plate, spec, offset, r, g, b)
+	symbol:Hide()
+	flipAnim:Stop()
+	flipSymbol:Hide()
+	if spec.flipbook then
+		local width, height = spec.width * FLIPBOOK_SCALE, spec.height * FLIPBOOK_SCALE
+		flipSymbol:SetAtlas(spec.flipbook, false)
+		flipSymbol:SetSize(width, height)
+		flipSymbol:ClearAllPoints()
+		flipSymbol:SetPoint("BOTTOM", plate, "TOP", spec.x * FLIPBOOK_SCALE, offset)
+		flipSymbol:Show()
+		flipAnim:Play()
+		return height
+	end
+	symbol:ClearAllPoints()
+	symbol:SetPoint("BOTTOM", plate, "TOP", 0, offset)
+	symbol:SetSize(spec.size, spec.size)
+	symbol:SetVertexColor(1, 1, 1)
+	symbol:SetDesaturated(false)
+	if spec.atlas then
+		symbol:SetAtlas(spec.atlas)
+	else
+		symbol:SetTexture(spec.texture)
+		if spec.crop then
+			symbol:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		else
+			symbol:SetTexCoord(0, 1, 0, 1)
+		end
+	end
+	if spec.tint then
+		symbol:SetDesaturated(true)
+		symbol:SetVertexColor(r, g, b)
+	end
+	symbol:Show()
+	return spec.size
+end
+
 local function ShowOverhead(plate, kind, enemyPlayer)
 	local db = ns.db
-	local r, g, b = COLORS[kind]:GetRGB()
 	local offset = 2
 	anchoredPlate = plate
-	if db.overhead ~= "off" then
-		local spec = SYMBOLS[db.overhead]
-		spec = spec[kind] or spec
-		for _, line in ipairs(arrow) do
-			line:Hide()
-		end
-		symbol:Hide()
-		if spec.arrow then
-			DrawArrow(plate, offset, spec.size, r, g, b)
-		else
-			symbol:ClearAllPoints()
-			symbol:SetPoint("BOTTOM", plate, "TOP", 0, offset)
-			symbol:SetSize(spec.size, spec.size)
-			symbol:SetVertexColor(1, 1, 1)
-			symbol:SetDesaturated(false)
-			if spec.square then
-				symbol:SetColorTexture(r, g, b, 0.95)
-			elseif spec.atlas then
-				symbol:SetAtlas(spec.atlas)
-			else
-				symbol:SetTexture(spec.texture)
-				symbol:SetTexCoord(0.08, 0.92, 0.08, 0.92) -- trim the icon border
-			end
-			if spec.tint then
-				symbol:SetDesaturated(true)
-				symbol:SetVertexColor(r, g, b)
-			end
-			symbol:Show()
-		end
+	local style = SYMBOLS[db.overhead]
+	if style then
+		local spec = style[kind] or style
+		offset = offset + ShowSymbol(plate, spec, offset, COLORS[kind]:GetRGB()) + 2
 		Restart(symbolFrame)
-		offset = offset + spec.size + 2
 	end
 	if db.petSpeech then
 		speech:ClearAllPoints()
