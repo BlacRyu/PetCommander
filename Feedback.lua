@@ -14,6 +14,7 @@ local DURATION = 0.5          -- seconds the text and the line stay up
 local FADE_DELAY = 0.1
 local LINE_THICKNESS = 3
 local MARKER_SIZE = 9
+local PET_MARKER_SIZE = 14
 
 -- The CVar behind friendly player pet nameplates, which include your own pet's.
 ns.PET_NAMEPLATE_CVAR = "nameplateShowFriendlyPlayerPets"
@@ -63,24 +64,42 @@ end
 -- Nameplate positions are secret in 12.x (GetCenter/GetRect are SecretWhenAnchoringSecret), so the line is
 -- anchored to the nameplate instead of drawn from coordinates. Without the angle there's no arrowhead; the
 -- line fades in along its length (a gradient follows the line's own direction) and ends in a diamond marker.
--- A region anchored to a nameplate may not also depend on UIParent ("Not allowed to depend on UIParent"), so
--- the pointer lives on WorldFrame, where the nameplates are, and the click end is anchored to WorldFrame too.
-local pointerFrame = CreateFrame("Frame", nil, WorldFrame)
-pointerFrame:SetAllPoints(WorldFrame)
-pointerFrame:SetFrameStrata("HIGH")
-pointerFrame:EnableMouse(false)
-local shaft = pointerFrame:CreateLine(nil, "ARTWORK")
+--
+-- A region anchored to a nameplate may not also depend on UIParent or WorldFrame ("Not allowed to depend on
+-- ..."). So the click end is a parentless frame placed in screen coordinates (its scale is 1, the units of
+-- GetCursorPosition). If the game refuses that too, a diamond flashes on the pet's nameplate instead,
+-- anchored to nothing but the nameplate.
+local clickFrame = CreateFrame("Frame")
+clickFrame:SetSize(1, 1)
+clickFrame:SetFrameStrata("HIGH")
+clickFrame:EnableMouse(false)
+local shaft = clickFrame:CreateLine(nil, "ARTWORK")
 shaft:SetThickness(LINE_THICKNESS)
 shaft:SetColorTexture(1, 1, 1, 1)
 shaft:Hide()
-local marker = pointerFrame:CreateTexture(nil, "OVERLAY")
-marker:SetSize(MARKER_SIZE, MARKER_SIZE)
-marker:SetRotation(math.rad(45))
-marker:Hide()
-local pointerAnim = AddFade(pointerFrame, function()
+local clickMarker = clickFrame:CreateTexture(nil, "OVERLAY")
+clickMarker:SetSize(MARKER_SIZE, MARKER_SIZE)
+clickMarker:SetPoint("CENTER")
+clickMarker:SetRotation(math.rad(45))
+clickMarker:Hide()
+local lineAnim = AddFade(clickFrame, function()
 	shaft:Hide()
-	marker:Hide()
+	clickMarker:Hide()
 end)
+
+local petMarkerFrame = CreateFrame("Frame", nil, UIParent)
+petMarkerFrame:SetAllPoints()
+petMarkerFrame:SetFrameStrata("HIGH")
+petMarkerFrame:EnableMouse(false)
+local petMarker = petMarkerFrame:CreateTexture(nil, "OVERLAY")
+petMarker:SetSize(PET_MARKER_SIZE, PET_MARKER_SIZE)
+petMarker:SetRotation(math.rad(45))
+petMarker:Hide()
+local petMarkerAnim = AddFade(petMarkerFrame, function()
+	petMarker:Hide()
+end)
+
+local lineRefused -- why the game refused the line this session; then only the nameplate marker is used
 
 local function TrueOrSecret(v)
 	return issecretvalue(v) or v
@@ -105,50 +124,63 @@ function ns.PetNameplatesEnabled()
 	return C_CVar.GetCVarBool(ns.PET_NAMEPLATE_CVAR)
 end
 
--- Draw from the pet's nameplate to the cursor position (cx, cy from GetCursorPosition). Returns true, or false
--- and why not.
--- Every step is checked separately: anchoring to a nameplate (which has secret anchoring) may make later
--- calls on the line fail, and the error names the step that did.
-local function DrawPointer(kind, cx, cy)
-	local plate, why = ns.PetNameplate()
-	if not plate then
-		return false, why
-	end
-	local scale = pointerFrame:GetEffectiveScale()
-	local x, y = cx / scale, cy / scale
-	local r, g, b = COLORS[kind]:GetRGB()
+local function DrawLine(plate, r, g, b, cx, cy)
 	local steps = {
+		{ "click point", function()
+			clickFrame:ClearAllPoints()
+			clickFrame:SetPoint("CENTER", nil, "BOTTOMLEFT", cx, cy)
+			clickMarker:SetColorTexture(r, g, b, 0.95)
+		end },
 		{ "clear points", shaft.ClearAllPoints, shaft },
 		{ "start point", shaft.SetStartPoint, shaft, "CENTER", plate, 0, 0 },
-		{ "end point", shaft.SetEndPoint, shaft, "BOTTOMLEFT", WorldFrame, x, y },
-		{ "marker", function()
-			marker:ClearAllPoints()
-			marker:SetPoint("CENTER", WorldFrame, "BOTTOMLEFT", x, y)
-			marker:SetColorTexture(r, g, b, 0.95)
-		end },
+		{ "end point", shaft.SetEndPoint, shaft, "CENTER", clickFrame, 0, 0 },
 	}
 	for _, step in ipairs(steps) do
 		local ok, problem = pcall(step[2], unpack(step, 3))
 		if not ok then
-			return false, ("%s failed: %s"):format(step[1], tostring(problem))
+			shaft:ClearAllPoints()
+			return false, ("%s: %s"):format(step[1], tostring(problem))
 		end
 	end
 	-- the gradient is a nicety; fall back to a plain colour if lines don't take one
-	local note = ""
 	if not pcall(shaft.SetGradient, shaft, "HORIZONTAL", CreateColor(r, g, b, 0.15), CreateColor(r, g, b, 0.95)) then
 		shaft:SetColorTexture(r, g, b, 0.9)
-		note = " (no gradient)"
 	end
-	local ok, problem = pcall(function()
-		shaft:Show()
-		marker:Show()
-		pointerAnim:Stop()
-		pointerAnim:Play()
-	end)
-	if not ok then
-		return false, "show/animate failed: " .. tostring(problem)
+	shaft:Show()
+	clickMarker:Show()
+	lineAnim:Stop()
+	lineAnim:Play()
+	return true
+end
+
+local function FlashPetMarker(plate, r, g, b)
+	petMarker:ClearAllPoints()
+	petMarker:SetPoint("BOTTOM", plate, "TOP", 0, 2)
+	petMarker:SetColorTexture(r, g, b, 0.95)
+	petMarker:Show()
+	petMarkerAnim:Stop()
+	petMarkerAnim:Play()
+end
+
+-- Point from the pet to the order at the cursor (cx, cy from GetCursorPosition): a line if the game allows
+-- it, else a marker on the pet's nameplate. Returns true and what was shown, or false and why not.
+local function PointAtOrder(kind, cx, cy)
+	local plate, why = ns.PetNameplate()
+	if not plate then
+		return false, why
 	end
-	return true, "drawn" .. note
+	local r, g, b = COLORS[kind]:GetRGB()
+	if not lineRefused then
+		local ok, problem = DrawLine(plate, r, g, b, cx, cy)
+		if ok then
+			return true, "line"
+		end
+		lineRefused = problem
+		ns.Print("the game doesn't allow a line from the pet's nameplate (%s); flashing a marker on it instead",
+			problem)
+	end
+	FlashPetMarker(plate, r, g, b)
+	return true, "nameplate marker (line refused: " .. lineRefused .. ")"
 end
 
 local reported -- first line problem of the session, printed once so it can be reported
@@ -180,20 +212,21 @@ function ns.ShowOrder(kind, name)
 	end
 
 	if db.orderLine and kind ~= "follow" then
-		local ok, drawn, why = pcall(DrawPointer, kind, cx, cy)
+		local ok, shown, how = pcall(PointAtOrder, kind, cx, cy)
 		if not ok then
-			drawn, why = false, "error: " .. tostring(drawn)
+			shown, how = false, "error: " .. tostring(shown)
 		end
-		if not drawn then
+		if not shown then
 			shaft:Hide()
-			marker:Hide()
-			db.lastLineProblem = why
-			if not reported then
+			clickMarker:Hide()
+			petMarker:Hide()
+			db.lastLineProblem = how
+			if not reported and tostring(how):find("^error") then
 				reported = true
-				ns.Print("couldn't draw the order line: %s", why)
+				ns.Print("couldn't point at the order: %s", how)
 			end
 		end
-		ns.Log("order line: %s", why)
+		ns.Log("order line: %s", how)
 	end
 end
 
