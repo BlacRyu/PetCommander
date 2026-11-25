@@ -1,6 +1,6 @@
 local addonName, ns = ...
 
-local DB_VERSION = 5
+local DB_VERSION = 1
 
 local defaults = {
 	enabled = true,
@@ -34,36 +34,8 @@ function ns.Apply()
 	end
 end
 
+-- When a saved setting changes meaning, bump DB_VERSION and add a step: if (db.version or 1) < N then ... end
 local function Migrate(db)
-	if (db.version or 1) < 2 then
-		if db.ignoreNeutral ~= nil then
-			db.neutral = db.ignoreNeutral and "move" or "attack"
-		end
-		if db.key == "ALT-BUTTON1" then
-			db.key = nil -- the old default; take the new one
-		end
-		db.ignoreNeutral, db.followOnSelf, db.debugChat = nil, nil, nil
-	end
-	if (db.version or 1) < 3 then
-		if type(db.orderText) == "string" then
-			db.orderText = db.orderText ~= "off"
-		end
-	end
-	if (db.version or 1) < 4 then
-		if db.key == "CTRL-BUTTON2" then
-			db.key = nil -- the old default (Ctrl+S mutes sound, Ctrl+click stops camera follow); take the new one
-		end
-		if db.orderLine ~= nil then
-			db.overhead = db.orderLine and "icons" or "off"
-			db.orderLine = nil
-		end
-		db.lastLineProblem = nil
-	end
-	if (db.version or 1) < 5 then
-		if db.overhead == "icons" then
-			db.overhead = "ping" -- the sword/arrow/square set is gone
-		end
-	end
 	if db.confirm and not CONFIRM_MODES[db.confirm] then
 		db.confirm = nil
 	end
@@ -72,6 +44,15 @@ end
 
 local function known(v)
 	return v ~= nil and not issecretvalue(v)
+end
+
+-- Debug info only. C_PetInfo.IsPetOrderMoveToPending exists only in Forever.
+function ns.MoveOrderPending()
+	local IsPending = C_PetInfo.IsPetOrderMoveToPending
+	if not IsPending then
+		return "n/a"
+	end
+	return IsPending()
 end
 
 -- The full decision, used outside combat lockdown (insecure code may not reconfigure the secure button in
@@ -171,7 +152,7 @@ ns.button:HookScript("PostClick", function(self, mouseButton, down)
 		ns.ShowOrder("follow")
 	end
 	ns.Log("PostClick order=%s macro=%s pending=%s binding=%s", order, (macro:gsub("\n", " | ")),
-		C_PetInfo.IsPetOrderMoveToPending(), BindingAction())
+		ns.MoveOrderPending(), BindingAction())
 end)
 
 ns.followButton:HookScript("PostClick", function(self, mouseButton, down)
@@ -275,7 +256,10 @@ frame:SetScript("OnEvent", function(self, event, ...)
 	handlers[event](...)
 end)
 for event in pairs(handlers) do
-	frame:RegisterEvent(event)
+	-- PET_ORDER_MOVE_TO_PENDING_CHANGED only exists in Forever; registering an unknown event is an error
+	if C_EventUtils.IsEventValid(event) then
+		frame:RegisterEvent(event)
+	end
 end
 
 -- slash command -------------------------------------------------------------------------------------------
