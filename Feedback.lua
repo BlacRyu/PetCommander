@@ -98,9 +98,9 @@ local SYMBOLS = {
 		follow = { square = true, size = 12 },
 	},
 	petbar = { -- the pet action bar's own icons
-		attack = { texture = PET_ATTACK_TEXTURE or "Interface\Icons\Ability_GhoulFrenzy", size = 24 },
-		move = { texture = PET_MOVE_TO_TEXTURE or "Interface\Icons\Ability_Hunter_Pet_Goto", size = 24 },
-		follow = { texture = PET_FOLLOW_TEXTURE or "Interface\Icons\Ability_Tracking", size = 24 },
+		attack = { texture = PET_ATTACK_TEXTURE or "Interface/Icons/Ability_GhoulFrenzy", size = 24 },
+		move = { texture = PET_MOVE_TO_TEXTURE or "Interface/Icons/Ability_Hunter_Pet_Goto", size = 24 },
+		follow = { texture = PET_FOLLOW_TEXTURE or "Interface/Icons/Ability_Tracking", size = 24 },
 	},
 	exclamation = { atlas = "NPE_ExclamationPoint", size = 24, tint = true },
 }
