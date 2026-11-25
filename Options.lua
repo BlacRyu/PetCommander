@@ -8,32 +8,45 @@ local addonName, ns = ...
 PetCommanderChordControlMixin = CreateFromMixins(SettingsListElementMixin)
 local ChordControl = PetCommanderChordControlMixin
 
+-- [ chord button ][ Clear ][ Default ]
 function ChordControl:OnLoad()
 	SettingsListElementMixin.OnLoad(self)
-	local button = CreateFrame("Button", nil, self, "UIPanelButtonTemplate")
-	button:SetSize(200, 26)
-	button:SetPoint("LEFT", self, "CENTER", -40, 0)
-	button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-	button:SetScript("OnClick", function(_, mouseButton)
-		self:OnButtonClick(mouseButton)
+	local function NewButton(width, text, onClick)
+		local button = CreateFrame("Button", nil, self, "UIPanelButtonTemplate")
+		button:SetSize(width, 26)
+		if text then
+			button:SetText(text)
+		end
+		button:SetScript("OnClick", onClick)
+		return button
+	end
+	self.Button = NewButton(160, nil, function()
+		self:Capture()
 	end)
-	self.Button = button
+	self.Button:SetPoint("LEFT", self, "CENTER", -40, 0)
+	self.ClearButton = NewButton(60, "Clear", function()
+		self:SetChord("")
+	end)
+	self.ClearButton:SetPoint("LEFT", self.Button, "RIGHT", 4, 0)
+	self.DefaultButton = NewButton(70, DEFAULT or "Default", function()
+		self:SetChord(self.data.default)
+	end)
+	self.DefaultButton:SetPoint("LEFT", self.ClearButton, "RIGHT", 4, 0)
 end
 
 function ChordControl:Init(initializer)
 	SettingsListElementMixin.Init(self, initializer)
 	self.setting = initializer.data.setting
 	self.cbrHandles:SetOnValueChangedCallback(self.setting:GetVariable(), self.Refresh, self)
-	self:Refresh()
 	self:EvaluateState()
 end
 
 -- Grayed out while a modify predicate (e.g. "Pet Commander is enabled") fails.
 function ChordControl:EvaluateState()
 	SettingsListElementMixin.EvaluateState(self)
-	local enabled = self:GetElementData():EvaluateModifyPredicates()
-	self.Button:SetEnabled(enabled)
-	self:DisplayEnabled(enabled)
+	self.enabled = self:GetElementData():EvaluateModifyPredicates()
+	self:DisplayEnabled(self.enabled)
+	self:Refresh()
 end
 
 function ChordControl:Release()
@@ -45,23 +58,30 @@ function ChordControl:Release()
 end
 
 function ChordControl:Refresh()
-	if self.setting then
-		self.Button:SetText(ns.ChordText(self.setting:GetValue()))
-	end
-end
-
-function ChordControl:OnButtonClick(mouseButton)
-	local setting = self.setting
-	if mouseButton == "RightButton" then
-		if self.data.clearable then
-			setting:SetValue("")
-		end
+	if not self.setting then
 		return
 	end
+	local value = self.setting:GetValue()
+	self.Button:SetText(ns.ChordText(value))
+	self.Button:SetEnabled(self.enabled)
+	self.ClearButton:SetEnabled(self.enabled and value ~= "")
+	self.DefaultButton:SetEnabled(self.enabled and value ~= self.data.default)
+end
+
+function ChordControl:SetChord(chord)
 	if InCombatLockdown() then
 		ns.Print("bindings can't be changed in combat")
 		return
 	end
+	self.setting:SetValue(chord)
+end
+
+function ChordControl:Capture()
+	if InCombatLockdown() then
+		ns.Print("bindings can't be changed in combat")
+		return
+	end
+	local setting = self.setting
 	self.capturing = true
 	self.Button:SetText("Press a chord...")
 	ns.CaptureChord(self.data.name, function(chord)
@@ -133,9 +153,9 @@ function ns.CreateOptions()
 		return Gate(Settings.CreateDropdown(category, setting, Choices(list), tooltip))
 	end
 
-	local function ChordRow(setting, label, tooltip, clearable)
+	local function ChordRow(key, setting, label, tooltip)
 		local initializer = Settings.CreateElementInitializer("PetCommanderChordControlTemplate",
-			{ name = label, tooltip = tooltip, setting = setting, clearable = clearable })
+			{ name = label, tooltip = tooltip, setting = setting, default = defaults[key] })
 		initializer:AddSearchTags(label)
 		layout:AddInitializer(initializer)
 		return Gate(initializer)
@@ -147,7 +167,7 @@ function ns.CreateOptions()
 	Header("Bindings")
 	local followSetting
 	local keySetting = Setting("key", String, "Order", true, function(value)
-		if value == db.followKey and followSetting then
+		if value ~= "" and value == db.followKey and followSetting then
 			followSetting:SetValue("") -- one chord can't do both
 		end
 	end)
@@ -157,9 +177,9 @@ function ns.CreateOptions()
 			ns.Print("that chord already gives orders")
 		end
 	end)
-	ChordRow(keySetting, "Order",
+	ChordRow("key", keySetting, "Order",
 		"Click, then press the chord. Over an attackable unit the pet attacks it; anywhere else it moves to that "
-			.. "spot and stays. The binding only sees clicks on the game world, never on the interface.", false)
+			.. "spot and stays. The binding only sees clicks on the game world, never on the interface.")
 	local doubleTap = Checkbox(Setting("followDoubleTap", Boolean, "Double-tap to follow", true),
 		"Tap the order chord twice without moving the cursor (keep the modifier held) to make the pet follow you. "
 			.. "The first tap still gives its order.")
@@ -174,9 +194,8 @@ function ns.CreateOptions()
 	window:SetParentInitializer(doubleTap, function()
 		return db.followDoubleTap
 	end)
-	ChordRow(followSetting, "Follow me key",
-		"A separate chord that makes the pet follow you. Click, then press the chord; right-click the button to "
-			.. "remove it.", true)
+	ChordRow("followKey", followSetting, "Follow me key",
+		"A separate chord that makes the pet follow you. Click, then press the chord.")
 
 	Header("Orders")
 	Dropdown(Setting("neutral", String, "Neutral units"), {
@@ -216,13 +235,21 @@ function ns.CreateOptions()
 			C_CVar.SetCVar(ns.PET_NAMEPLATE_CVAR, value and "1" or "0")
 		end)
 	local plates = Checkbox(platesSetting,
-		"The game's friendly pet nameplates (the " .. ns.PET_NAMEPLATE_CVAR .. " setting), which the line below "
-			.. "starts from.")
-	local line = Checkbox(Setting("orderLine", Boolean, "Line from the pet to the order"),
-		"Briefly draw a line from your pet's nameplate to where you clicked. Needs pet nameplates.")
-	line:SetParentInitializer(plates, function()
-		return ns.PetNameplatesEnabled()
-	end)
+		"The game's friendly pet nameplates (the " .. ns.PET_NAMEPLATE_CVAR .. " setting), which the symbol and "
+			.. "speech below appear above.")
+	local function NeedsNameplates(initializer)
+		initializer:SetParentInitializer(plates, function()
+			return ns.PetNameplatesEnabled()
+		end)
+	end
+	NeedsNameplates(Dropdown(Setting("overhead", String, "Symbol above the pet"), {
+		{ "icons", "Icons", "Red sword for attack, green arrow for move, blue square for follow." },
+		{ "exclamation", "Exclamation mark", "An exclamation mark in the order's colour." },
+		{ "off", "Off" },
+	}, "Flash a symbol above your pet's nameplate when it gets an order. Needs pet nameplates."))
+	NeedsNameplates(Checkbox(Setting("petSpeech", Boolean, "Pet speech"),
+		"Your pet answers above its nameplate (\"Yes Sir!\", \"On my way.\", ...). Attacking an enemy player "
+			.. "sometimes gets a battle cry instead. Needs pet nameplates."))
 
 	Header("Debugging")
 	Checkbox(Setting("debug", Boolean, "Debug log", false, function(value)

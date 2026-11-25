@@ -1,10 +1,10 @@
 local addonName, ns = ...
 
-local DB_VERSION = 3
+local DB_VERSION = 4
 
 local defaults = {
 	enabled = true,
-	key = "CTRL-BUTTON2",  -- order chord (bindings only see clicks on the 3D world)
+	key = "SHIFT-BUTTON2", -- order chord, "" = none (bindings only see clicks on the 3D world)
 	followKey = "",        -- separate follow chord, "" = none
 	followDoubleTap = true, -- double-tapping the order chord makes the pet follow you
 	doubleTapWindow = 0.4, -- seconds between the taps (enforced out of combat; see Secure.lua)
@@ -13,7 +13,8 @@ local defaults = {
 	autoTarget = false,    -- attack orders also target the unit
 	ping = "off",         -- off | solo | always
 	orderText = true,      -- floating order text at the cursor
-	orderLine = true,      -- line from the pet's nameplate to the cursor (needs pet nameplates)
+	overhead = "icons",    -- symbol above the pet's nameplate: icons | exclamation | off (needs pet nameplates)
+	petSpeech = false,     -- the pet "says" something above its nameplate
 	confirm = "gamepad",   -- how a move order gets placed: gamepad (same click) | rebind (next click)
 	debug = false,
 	debugOutput = "tab",   -- tab (own "PetCmd" chat tab) | chat (default chat frame) | none (SavedVariables only)
@@ -46,6 +47,16 @@ local function Migrate(db)
 		if type(db.orderText) == "string" then
 			db.orderText = db.orderText ~= "off"
 		end
+	end
+	if (db.version or 1) < 4 then
+		if db.key == "CTRL-BUTTON2" then
+			db.key = nil -- the old default (Ctrl+S mutes sound, Ctrl+click stops camera follow); take the new one
+		end
+		if db.orderLine ~= nil then
+			db.overhead = db.orderLine and "icons" or "off"
+			db.orderLine = nil
+		end
+		db.lastLineProblem = nil
 	end
 	if db.confirm and not CONFIRM_MODES[db.confirm] then
 		db.confirm = nil
@@ -127,7 +138,8 @@ ns.button:SetScript("PreClick", function(self, mouseButton, down)
 end)
 
 local function BindingAction()
-	return GetBindingAction(ns.db.key, true)
+	local key = ns.db.key
+	return key ~= "" and GetBindingAction(key, true) or "(no order chord)"
 end
 
 -- After an order went out (PostClick runs in combat too): feedback, ping bookkeeping and the debug log.
@@ -145,7 +157,8 @@ ns.button:HookScript("PostClick", function(self, mouseButton, down)
 		ns.RecordPing()
 	end
 	if order == "attack" then
-		ns.ShowOrder("attack", UnitName("mouseover"))
+		local isPlayer = UnitIsPlayer("mouseover")
+		ns.ShowOrder("attack", UnitName("mouseover"), not issecretvalue(isPlayer) and isPlayer)
 	elseif order == "move" or order == "move-tap" then
 		ns.ShowOrder("move")
 	elseif order == "follow" then
@@ -266,8 +279,8 @@ local function Status()
 	ns.Print("%s | order %s | follow %s, double-tap %s (%.2f s) | neutral %s | target %s | after fight %s",
 		db.enabled and "on" or "off", ns.ChordText(db.key), ns.ChordText(db.followKey), tostring(db.followDoubleTap),
 		db.doubleTapWindow, db.neutral, tostring(db.autoTarget), db.afterFight)
-	ns.Print("ping %s | order text %s | order line %s (pet nameplates %s) | confirm %s", db.ping,
-		tostring(db.orderText), tostring(db.orderLine), tostring(ns.PetNameplatesEnabled()), db.confirm)
+	ns.Print("ping %s | order text %s | overhead %s, speech %s (pet nameplates %s) | confirm %s", db.ping,
+		tostring(db.orderText), db.overhead, tostring(db.petSpeech), tostring(ns.PetNameplatesEnabled()), db.confirm)
 	ns.Print("binding now: %s, state %s, gamepad interact button %s, debug %s (%s)", tostring(BindingAction()),
 		tostring(ns.controller:GetAttribute("state-pc")), tostring(ns.controller:GetAttribute("pc-gpbutton")),
 		db.debug and "on" or "off", db.debugOutput)

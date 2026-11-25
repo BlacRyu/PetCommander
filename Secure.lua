@@ -142,8 +142,9 @@ SecureHandlerWrapScript(button, "OnClick", controller, [[
 	self:SetAttribute("pc-last", message)
 	return nil, message
 ]], [[
-	if message == "move" then
-		owner:SetBinding(true, owner:GetAttribute("pc-key"), "CAMERAORSELECTORMOVE")
+	local key = owner:GetAttribute("pc-key")
+	if message == "move" and key then
+		owner:SetBinding(true, key, "CAMERAORSELECTORMOVE")
 	end
 ]])
 
@@ -197,7 +198,7 @@ function ns.ApplySecureSettings()
 	local db = ns.db
 	local gpName, gpProblem = FindGamepadInteractButton()
 	ns.Log("gamepad interact button: %s", gpName or gpProblem)
-	controller:SetAttribute("pc-key", db.key)
+	controller:SetAttribute("pc-key", db.key ~= "" and db.key or nil)
 	controller:SetAttribute("pc-followkey", db.followKey ~= "" and db.followKey or nil)
 	controller:SetAttribute("pc-confirm", db.confirm)
 	controller:SetAttribute("pc-gpbutton", gpName)

@@ -12,10 +12,11 @@ RTS-style pet control for World of Warcraft: Forever. Hold a modifier and click 
 pet follow you; a separate follow chord can be set too. Your own character can't be clicked in the world,
 so "follow" can't be a click on yourself.
 
-Default order chord: **Ctrl + Right Mouse**. While a chord is bound, that modifier-drag no longer turns the
-camera.
+Default order chord: **Shift + Right Mouse** (Ctrl clashes with Ctrl+S, which toggles sound, and with
+Ctrl+click, which pauses the camera's auto-follow). While a chord is bound, that modifier-drag no longer
+turns the camera, and Shift + right-click on a corpse gives an order instead of looting.
 
-> **Status: prototype.** Debug logging is on by default and goes to its own `PetCmd` chat tab.
+> **Status: prototype.** The debug log (off by default) goes to its own `PetCmd` chat tab.
 
 ## Options
 
@@ -25,13 +26,15 @@ Everything grays out while *Enable Pet Commander* is off.
 
 - **Bindings:** click a binding button, then press the chord (modifiers plus a key or mouse button); it is
   confirmed when you release. Esc, or 5 seconds without a press, cancels. Plain left or right click is refused
-  (it would take over ordinary clicking). *Double-tap to follow* with its time window, and an optional separate
-  *Follow me key* (right-click its button to remove it).
+  (it would take over ordinary clicking). Each binding has *Clear* and *Default* buttons. *Double-tap to
+  follow* with its time window, and an optional separate *Follow me key*.
 - **Orders:** what clicking a neutral unit does; whether attack orders also target the unit; where the pet
   goes after a fight (back to its last move spot, or back to you: attack orders then start with a follow).
 - **Feedback:** pings (Attack on the target, On My Way on the move spot; off, only when not in a group, or
-  always), floating order text at the cursor, and a line from the pet's nameplate to the click (with a
-  checkbox for the game's pet nameplate setting it needs).
+  always), floating order text at the cursor, and above the pet's nameplate a symbol (icons: red sword,
+  green arrow, blue square; or a coloured exclamation mark) and optional pet speech ("Yes Sir!", "On my way.",
+  and now and then "For the Alliance!" / "For the Horde!" when attacking an enemy player). A checkbox toggles
+  the game's pet nameplates, which the overhead feedback needs.
 - **Debugging:** the debug log and where it is shown.
 
 Commands: `/pcmd status`, `/pcmd log [clear]`, `/pcmd confirm gamepad|rebind`.
@@ -55,6 +58,8 @@ places the order.
 - The game allows about 3 pings every 5 seconds. Outside combat Pet Commander leaves out pings that would go
   over that; in combat it can't (secure code has no clock), so fast clicking may show the game's ping-limit
   message.
+- Nothing can connect the pet to the click on screen: nameplate positions are secret, and anything anchored
+  to a nameplate may not depend on any other frame. So the overhead feedback sits on the nameplate only.
 - Addons can't see where a move order lands, so "move close to me = follow" isn't possible; double-tap or
   use the follow chord.
 - In combat the double-tap time window can't be enforced (no clock in secure code): there a double-tap is any
