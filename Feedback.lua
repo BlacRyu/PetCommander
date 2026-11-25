@@ -118,7 +118,9 @@ local SYMBOLS = {
 -- The ping marker flipbooks: 21 frames in a 4 x 6 grid over 0.7 s (Blizzard_PingUI.xml), shown at this scale.
 local FLIPBOOK_ROWS, FLIPBOOK_COLUMNS, FLIPBOOK_FRAMES, FLIPBOOK_DURATION = 4, 6, 21, 0.7
 local FLIPBOOK_SCALE = 0.55
-local SYMBOL_GAP = 2 -- between the nameplate and the symbol below it / the speech above it
+-- Between the nameplate and the symbol below it / the speech above it. Negative because the nameplate frame
+-- has invisible padding around its name and health bar (tuned in game).
+local SYMBOL_GAP = -5
 
 local overhead = CreateFrame("Frame", nil, UIParent)
 overhead:SetAllPoints()
