@@ -1,7 +1,7 @@
 local addonName, ns = ...
 
--- Feedback when an order goes out: floating text at the cursor, a line with an arrowhead from the pet's
--- nameplate to the cursor, and the bookkeeping that keeps pings under the game's limit (about 3 every 5
+-- Feedback when an order goes out: floating text at the cursor, a line from the pet's nameplate to the
+-- cursor, and the bookkeeping that keeps pings under the game's limit (about 3 every 5
 -- seconds) while that can still be enforced.
 
 local LABELS = { attack = "Attack", move = "Move", follow = "Follow" }
@@ -13,7 +13,7 @@ local COLORS = {
 local DURATION = 0.5          -- seconds the text and the line stay up
 local FADE_DELAY = 0.1
 local LINE_THICKNESS = 3
-local ARROW_LENGTH, ARROW_ANGLE = 14, math.rad(150)
+local MARKER_SIZE = 9
 
 -- The CVar behind friendly player pet nameplates, which include your own pet's.
 ns.PET_NAMEPLATE_CVAR = "nameplateShowFriendlyPlayerPets"
@@ -60,65 +60,68 @@ end
 
 -- pointer line --------------------------------------------------------------------------------------------
 
--- One pointer (shaft + two arrowhead strokes) on its own frame, faded as a whole and restarted by each order.
+-- Nameplate positions are secret in 12.x (GetCenter/GetRect are SecretWhenAnchoringSecret), so the line is
+-- anchored to the nameplate instead of drawn from coordinates. Without the angle there's no arrowhead; the
+-- line fades in along its length (a gradient follows the line's own direction) and ends in a diamond marker.
 local pointerFrame = CreateFrame("Frame", nil, UIParent)
 pointerFrame:SetAllPoints()
 pointerFrame:SetFrameStrata("HIGH")
 pointerFrame:EnableMouse(false)
-local pointer = {}
-for _, key in ipairs({ "shaft", "left", "right" }) do
-	local line = pointerFrame:CreateLine(nil, "ARTWORK")
-	line:SetThickness(LINE_THICKNESS)
-	line:Hide()
-	pointer[key] = line
-end
+local shaft = pointerFrame:CreateLine(nil, "ARTWORK")
+shaft:SetThickness(LINE_THICKNESS)
+shaft:SetColorTexture(1, 1, 1, 1)
+shaft:Hide()
+local marker = pointerFrame:CreateTexture(nil, "OVERLAY")
+marker:SetSize(MARKER_SIZE, MARKER_SIZE)
+marker:SetRotation(math.rad(45))
+marker:Hide()
 local pointerAnim = AddFade(pointerFrame, function()
-	for _, line in pairs(pointer) do
-		line:Hide()
-	end
+	shaft:Hide()
+	marker:Hide()
 end)
 
--- The pet's nameplate, if it is shown (friendly pet nameplates on, and not hidden by the game).
+local function TrueOrSecret(v)
+	return issecretvalue(v) or v
+end
+
+-- The pet's nameplate frame, or nil and why not.
 function ns.PetNameplate()
 	local ok, plate = pcall(C_NamePlate.GetNamePlateForUnit, "pet")
-	if ok and plate and plate:IsVisible() then
-		return plate
+	if not ok then
+		return nil, "GetNamePlateForUnit failed: " .. tostring(plate)
 	end
+	if not plate then
+		return nil, "the pet has no nameplate"
+	end
+	if not TrueOrSecret(plate:IsVisible()) then -- a secret "shown" counts as shown
+		return nil, "the pet's nameplate is hidden"
+	end
+	return plate
 end
 
 function ns.PetNameplatesEnabled()
 	return C_CVar.GetCVarBool(ns.PET_NAMEPLATE_CVAR)
 end
 
--- Draw from the pet's nameplate to (x, y) in UIParent coordinates. Returns false if there is no nameplate.
+-- Draw from the pet's nameplate to (x, y) in UIParent coordinates. Returns true, or false and why not.
 local function DrawPointer(kind, x, y)
-	local plate = ns.PetNameplate()
+	local plate, why = ns.PetNameplate()
 	if not plate then
-		return false
+		return false, why
 	end
-	local ok, px, py = pcall(plate.GetCenter, plate)
-	if not (ok and px and not issecretvalue(px)) then
-		return false
-	end
-	local scale = plate:GetEffectiveScale() / UIParent:GetEffectiveScale()
-	px, py = px * scale, py * scale
-
-	local r, g, b = COLORS[kind]:GetRGB()
-	local shaft = pointer.shaft
 	shaft:ClearAllPoints()
-	shaft:SetStartPoint("BOTTOMLEFT", UIParent, px, py)
+	local ok, problem = pcall(shaft.SetStartPoint, shaft, "CENTER", plate, 0, 0)
+	if not ok then
+		return false, "can't anchor to the nameplate: " .. tostring(problem)
+	end
 	shaft:SetEndPoint("BOTTOMLEFT", UIParent, x, y)
-	local angle = math.atan2(y - py, x - px)
-	for side, line in pairs({ left = pointer.left, right = pointer.right }) do
-		local a = angle + (side == "left" and ARROW_ANGLE or -ARROW_ANGLE)
-		line:ClearAllPoints()
-		line:SetStartPoint("BOTTOMLEFT", UIParent, x, y)
-		line:SetEndPoint("BOTTOMLEFT", UIParent, x + ARROW_LENGTH * math.cos(a), y + ARROW_LENGTH * math.sin(a))
-	end
-	for _, line in pairs(pointer) do
-		line:SetColorTexture(r, g, b, 0.9)
-		line:Show()
-	end
+	local r, g, b = COLORS[kind]:GetRGB()
+	shaft:SetGradient("HORIZONTAL", CreateColor(r, g, b, 0.15), CreateColor(r, g, b, 0.95))
+	marker:ClearAllPoints()
+	marker:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
+	marker:SetColorTexture(r, g, b, 0.95)
+	shaft:Show()
+	marker:Show()
 	return true
 end
 
@@ -134,12 +137,12 @@ function ns.ShowOrder(kind, name)
 	local x, y = cx / uiScale, cy / uiScale
 
 	if db.orderLine and kind ~= "follow" then
-		local drawn = DrawPointer(kind, x, y)
+		local drawn, why = DrawPointer(kind, x, y)
 		if drawn then
 			pointerAnim:Stop()
 			pointerAnim:Play()
 		end
-		ns.Log("order line: %s", drawn and "drawn" or "no pet nameplate")
+		ns.Log("order line: %s", drawn and "drawn" or why)
 	end
 
 	if db.orderText then

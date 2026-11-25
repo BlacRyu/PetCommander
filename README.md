@@ -30,7 +30,7 @@ Everything grays out while *Enable Pet Commander* is off.
 - **Orders:** what clicking a neutral unit does; whether attack orders also target the unit; where the pet
   goes after a fight (back to its last move spot, or back to you: attack orders then start with a follow).
 - **Feedback:** pings (Attack on the target, On My Way on the move spot; off, only when not in a group, or
-  always), floating order text at the cursor, and an arrow from the pet's nameplate to the click (with a
+  always), floating order text at the cursor, and a line from the pet's nameplate to the click (with a
   checkbox for the game's pet nameplate setting it needs).
 - **Debugging:** the debug log and where it is shown.
 

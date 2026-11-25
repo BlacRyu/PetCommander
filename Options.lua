@@ -219,7 +219,7 @@ function ns.CreateOptions()
 		"The game's friendly pet nameplates (the " .. ns.PET_NAMEPLATE_CVAR .. " setting), which the line below "
 			.. "starts from.")
 	local line = Checkbox(Setting("orderLine", Boolean, "Line from the pet to the order"),
-		"Briefly draw an arrow from your pet's nameplate to where you clicked. Needs pet nameplates.")
+		"Briefly draw a line from your pet's nameplate to where you clicked. Needs pet nameplates.")
 	line:SetParentInitializer(plates, function()
 		return ns.PetNameplatesEnabled()
 	end)
