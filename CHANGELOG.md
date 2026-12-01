@@ -1,6 +1,6 @@
 # Pet Commander
 
-## Unreleased
+## v1.0.0 (2026-11-30)
 
 First public release.
 
