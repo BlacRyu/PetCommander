@@ -1,0 +1,11 @@
+# BigWigs packager settings (https://github.com/BigWigsMods/packager). Dot files are left out automatically.
+package-as: PetCommander
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
+ignore:
+  - README.md
+  - icon.af
+  - icon.png

@@ -2,5 +2,8 @@
 .release/
 *.zip
 
+# upload tokens for running the packager locally (never commit)
+.env
+
 # WebP sources of the textures (the game only loads BLP/TGA)
 textures/*.webp
