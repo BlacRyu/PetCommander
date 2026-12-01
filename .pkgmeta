@@ -6,9 +6,8 @@ manual-changelog:
   markup-type: markdown
 
 # Kept out of the release zip. (The packager also skips every dot file and folder on its own; .github is listed
-# to make that explicit.)
+# to make that explicit.) icon.af is the source of icon.png, which ships as the addon's icon.
 ignore:
   - .github
   - README.md
   - icon.af
-  - icon.png

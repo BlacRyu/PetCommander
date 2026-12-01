@@ -70,3 +70,7 @@ places the order.
   second tap with the modifier held throughout and the cursor not moved more than a few pixels.
 - A follow order can't be sent automatically when combat ends (pet orders need a key press or click); the
   "come back to me" option instead puts a follow in front of every attack order.
+
+## License
+
+MIT (see `LICENSE`). The Warcraft III icons in `textures/` belong to Blizzard Entertainment and are not covered.

@@ -4,7 +4,7 @@
 ## Author: OMGparticles
 ## Version: @project-version@
 ## SavedVariables: PetCommanderDB
-## IconTexture: Interface\Icons\Ability_Hunter_Pet_Goto
+## IconTexture: Interface\AddOns\PetCommander\icon.png
 ## Category: Combat
 ## X-Curse-Project-ID: 1838966
 
