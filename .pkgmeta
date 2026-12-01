@@ -1,12 +1,12 @@
-# BigWigs packager settings (https://github.com/BigWigsMods/packager).
+# Packaging settings for CurseForge's automatic packager, which builds a file for every pushed tag (tags containing
+# "alpha"/"beta" become alpha/beta files). The BigWigs packager reads the same format, should we ever need it.
 package-as: PetCommander
 
 manual-changelog:
   filename: CHANGELOG.md
   markup-type: markdown
 
-# Kept out of the release zip. (The packager also skips every dot file and folder on its own; .github is listed
-# to make that explicit.) icon.af is the source of icon.png, which ships as the addon's icon.
+# Kept out of the release zip. icon.af is the source of icon.png, which ships as the addon's icon.
 ignore:
   - .github
   - README.md
